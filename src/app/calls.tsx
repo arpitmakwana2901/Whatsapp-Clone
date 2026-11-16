@@ -13,7 +13,7 @@ export default function CallsScreen() {
       <Text style={styles.subtitle}>
         Your voice and video calls will appear here.
       </Text>
-    </View>
+    </View>  
   );
 }
 

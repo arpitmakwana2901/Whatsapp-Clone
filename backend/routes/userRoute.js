@@ -9,6 +9,6 @@ const userRoute = express.Router();
 
 userRoute.post("/registration", registerUser);
 userRoute.post("/login", loginUser);
-userRoute.get("/print", getAllUsers);
+userRoute.get("/", getAllUsers);
 
 module.exports = userRoute;

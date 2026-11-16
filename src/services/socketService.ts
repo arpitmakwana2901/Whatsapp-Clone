@@ -1,24 +1,42 @@
 // src/services/socketService.ts
-// Manages real-time Socket.IO connection with activity logging
+// Manages real-time Socket.IO connection with activity logging and JWT authentication
 
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '@/constants/api';
+import { getToken } from '@/services/storage';
 import { logUserActivity } from '@/utils/activityLogger';
 
 export interface ChatMessage {
+  _id?: string;
+  id?: string;
   text: string;
   senderId: string;
+  receiverId: string;
+  recipientId?: string; // alias for backward compatibility
   createdAt: string;
 }
 
 let socket: Socket | null = null;
+let currentAuthToken: string | null = null;
 
-export const connectSocket = (): Socket => {
+export const connectSocket = (authToken?: string): Socket => {
+  if (authToken) {
+    currentAuthToken = authToken;
+  }
+
   if (!socket) {
-    logUserActivity('SOCKET', 'Initializing Socket.IO client', { serverUrl: API_BASE_URL });
+    logUserActivity('SOCKET', 'Initializing Socket.IO client with JWT auth', {
+      serverUrl: API_BASE_URL,
+    });
+
     socket = io(API_BASE_URL, {
       autoConnect: false,
       transports: ['websocket'],
+      auth: async (cb) => {
+        // Fetch JWT token: either explicitly provided or from secure storage
+        const token = currentAuthToken || (await getToken()) || '';
+        cb({ token }); // Handshake vakhate token server ne pass kare chhe
+      },
     });
 
     socket.on('connect', () => {
@@ -34,6 +52,8 @@ export const connectSocket = (): Socket => {
         url: API_BASE_URL,
       });
     });
+  } else if (authToken) {
+    socket.auth = { token: authToken };
   }
 
   if (!socket.connected) {
@@ -53,7 +73,11 @@ export const sendMessage = (message: ChatMessage): void => {
     return;
   }
 
-  logUserActivity('SOCKET', 'Emitting "send_message" event to server', { message });
+  logUserActivity('SOCKET', 'Emitting "send_message" event to server', {
+    senderId: message.senderId,
+    receiverId: message.receiverId,
+    textLength: message.text.length,
+  });
   socket.emit('send_message', message);
 };
 
@@ -64,7 +88,9 @@ export const onReceiveMessage = (
 
   const handler = (message: ChatMessage) => {
     logUserActivity('SOCKET', 'Incoming "receive_message" event received from server', {
+      messageId: message._id || message.id,
       senderId: message.senderId,
+      receiverId: message.receiverId,
       textLength: message.text.length,
     });
     callback(message);
@@ -78,10 +104,29 @@ export const onReceiveMessage = (
   };
 };
 
+export const onMessageError = (
+  callback: (errorData: { message: string; error?: string }) => void,
+): (() => void) => {
+  const activeSocket = connectSocket();
+
+  const handler = (errorData: { message: string; error?: string }) => {
+    logUserActivity('ERROR', 'Received message_error event from server', errorData);
+    callback(errorData);
+  };
+
+  activeSocket.on('message_error', handler);
+
+  return () => {
+    activeSocket.off('message_error', handler);
+  };
+};
+
 export const disconnectSocket = (): void => {
   if (socket) {
     logUserActivity('SOCKET', 'Disconnecting socket on user request');
     socket.disconnect();
+    socket = null;
+    currentAuthToken = null;
   }
 };
 

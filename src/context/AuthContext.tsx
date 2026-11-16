@@ -50,6 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
           setToken(savedToken);
           setUser(savedUser);
+          connectSocket(savedToken);
         } else {
           logUserActivity('AUTH', 'No saved session found in storage; user is unauthenticated');
         }
@@ -77,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await saveUser(userData);
 
     logUserActivity('SOCKET', 'Connecting socket for authenticated user');
-    connectSocket();
+    connectSocket(newToken);
   };
 
   // Clear auth state upon logout

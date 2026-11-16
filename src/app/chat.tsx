@@ -13,16 +13,20 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/context/AuthContext';
 import {
   ChatMessage,
   connectSocket,
   sendMessage,
   onReceiveMessage,
+  onMessageError,
 } from '@/services/socketService';
 import { logUserActivity } from '@/utils/activityLogger';
 
 export default function ChatScreen() {
   const router = useRouter();
+  const { user, token } = useAuth();
+  const currentUserId = user?.id || (user as any)?._id || '';
 
   const params = useLocalSearchParams<{
     userId?: string;
@@ -40,30 +44,53 @@ export default function ChatScreen() {
 
   useEffect(() => {
     logUserActivity('NAV', `Opened Chat screen with "${contactName}"`, {
+      currentUserId: currentUserId || 'UNAVAILABLE',
       contactId,
       contactName,
       contactEmail,
     });
 
-    connectSocket();
+    connectSocket(token || undefined);
 
     const unsubscribe = onReceiveMessage((message) => {
-      logUserActivity('CHAT', `Received incoming message`, {
+      // If the incoming message is from the logged-in user, it was already added locally on send
+      if (message.senderId === currentUserId) {
+        return;
+      }
+
+      // Ignore messages if they are not from the contact currently open in this chat screen
+      if (message.senderId !== contactId) {
+        logUserActivity('CHAT', 'Incoming message ignored: sender is not current contact', {
+          senderId: message.senderId,
+          openContactId: contactId,
+        });
+        return;
+      }
+
+      logUserActivity('CHAT', `Received incoming message from "${contactName}"`, {
         from: message.senderId,
+        recipient: message.receiverId || message.recipientId,
         text: message.text,
         createdAt: message.createdAt,
       });
+
       setMessages((previousMessages) => [
         ...previousMessages,
         message,
       ]);
     });
 
+    const unsubscribeError = onMessageError((err) => {
+      logUserActivity('ERROR', 'Chat message failed to save/send', err);
+      console.warn('Message error from server:', err.message);
+    });
+
     return () => {
       logUserActivity('NAV', `Closed Chat screen with "${contactName}"`);
       unsubscribe();
+      unsubscribeError();
     };
-  }, [contactId, contactName, contactEmail]);
+  }, [contactId, contactName, contactEmail, currentUserId, token]);
 
   const handleBack = () => {
     logUserActivity('INTERACTION', `User clicked back from chat with "${contactName}"`);
@@ -95,19 +122,39 @@ export default function ChatScreen() {
       return;
     }
 
+    // Safety check: ensure logged-in user ID is available
+    if (!currentUserId) {
+      logUserActivity('ERROR', 'Send button ignored: current user ID is unavailable', {
+        contactId,
+        contactName,
+      });
+      console.warn('Sender ID is unavailable. Cannot send message.');
+      return;
+    }
+
     logUserActivity('CHAT', `User sent message to "${contactName}"`, {
       to: contactName,
       contactId,
+      senderId: currentUserId,
       text: trimmedMessage,
     });
 
     const newMessage: ChatMessage = {
       text: trimmedMessage,
-      senderId: 'current-user',
+      senderId: currentUserId,
+      receiverId: contactId,
+      recipientId: contactId,
       createdAt: new Date().toISOString(),
     };
 
     sendMessage(newMessage);
+
+    // Append outgoing message locally so the sender sees it immediately
+    setMessages((previousMessages) => [
+      ...previousMessages,
+      newMessage,
+    ]);
+
     setMessageText('');
   };
 
@@ -169,7 +216,7 @@ export default function ChatScreen() {
           )}
 
           {messages.map((message, index) => {
-            const isMine = message.senderId === 'current-user';
+            const isMine = Boolean(currentUserId && message.senderId === currentUserId);
 
             return (
               <View
@@ -214,9 +261,10 @@ export default function ChatScreen() {
             style={({ pressed }) => [
               styles.sendButton,
               pressed && styles.pressed,
-              !messageText.trim() && styles.sendButtonDisabled,
+              (!messageText.trim() || !currentUserId) && styles.sendButtonDisabled,
             ]}
             onPress={handleSendMessage}
+            disabled={!messageText.trim() || !currentUserId}
           >
             <Text style={styles.sendIcon}>➤</Text>
           </Pressable>
