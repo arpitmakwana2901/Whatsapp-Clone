@@ -1,123 +1,120 @@
 // src/app/(auth)/register.tsx
-// Register screen for WhatsApp Clone with comprehensive activity & error logging
+// Registration Screen for WhatsApp Clone with Full Name, User ID, Password, and Confirm Password
 
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 
-import { registerUser } from '@/services/authService';
-import { logAuthError, logAuthSuccess, logUserActivity } from '@/utils/activityLogger';
+import { checkUserIdAvailability } from '@/services/authService';
+import { logAuthError, logUserActivity } from '@/utils/activityLogger';
 
 export default function RegisterScreen() {
   const router = useRouter();
 
-  // Local state for input fields and UI status
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  // 4 Registration Fields (Email is entered on the next Email & OTP Verification Screen)
+  const [fullName, setFullName] = useState('');
+  const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  // Password visibility states
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  // Status & error states
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [successMessage, setSuccessMessage] = useState('');
 
-  // Log screen view on mount
   useEffect(() => {
-    logUserActivity('NAV', 'User opened Register screen');
+    logUserActivity('NAV', 'User opened Registration screen');
   }, []);
 
-  // Handle Register button press
-  const handleRegister = async () => {
-    const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
+  // Validation function
+  const validateForm = (): string | null => {
+    const trimmedFullName = fullName.trim();
+    const trimmedUserId = userId.trim();
 
-    logUserActivity('AUTH', 'User pressed "Register" button', {
-      name: trimmedName || '[EMPTY]',
-      email: trimmedEmail || '[EMPTY]',
-      passwordLength: password.length,
-      confirmPasswordLength: confirmPassword.length,
-    });
-
-    // 1. Validation: check if fields are empty
-    if (!trimmedName || !trimmedEmail || !password || !confirmPassword) {
-      const emptyFieldsErr = 'Please fill in all fields.';
-      logAuthError('SIGNUP', emptyFieldsErr, {
-        nameProvided: Boolean(trimmedName),
-        emailProvided: Boolean(trimmedEmail),
-        passwordProvided: Boolean(password),
-        confirmPasswordProvided: Boolean(confirmPassword),
-      });
-      setErrorMessage(emptyFieldsErr);
-      return;
+    if (!trimmedFullName) {
+      return 'Please enter your Full Name.';
     }
-
-    // 2. Validation: check password match
-    if (password !== confirmPassword) {
-      const mismatchErr = 'Passwords do not match.';
-      logAuthError('SIGNUP', mismatchErr, {
-        passwordLength: password.length,
-        confirmPasswordLength: confirmPassword.length,
-      });
-      setErrorMessage(mismatchErr);
-      return;
+    if (!trimmedUserId) {
+      return 'Please choose a User ID (Username).';
     }
-
-    // 3. Validation: minimum password length
+    // Username regex: 3-30 alphanumeric or underscores
+    const userIdRegex = /^[a-zA-Z0-9_]{3,30}$/;
+    if (!userIdRegex.test(trimmedUserId)) {
+      return 'User ID must be 3-30 characters long and contain only letters, numbers, and underscores.';
+    }
+    if (!password) {
+      return 'Please enter a Password.';
+    }
     if (password.length < 6) {
-      const lengthErr = 'Password must be at least 6 characters long.';
-      logAuthError('SIGNUP', lengthErr, {
-        providedLength: password.length,
-        requiredMinLength: 6,
-      });
-      setErrorMessage(lengthErr);
+      return 'Password must be at least 6 characters long.';
+    }
+    if (!confirmPassword) {
+      return 'Please confirm your Password.';
+    }
+    if (password !== confirmPassword) {
+      return 'Password and Confirm Password do not match.';
+    }
+
+    return null;
+  };
+
+  // Submit Registration and proceed to Email & OTP Screen
+  const handleRegister = async () => {
+    Keyboard.dismiss();
+    const validationError = validateForm();
+    if (validationError) {
+      setErrorMessage(validationError);
+      logAuthError('SIGNUP', validationError);
       return;
     }
+
+    const trimmedFullName = fullName.trim();
+    const trimmedUserId = userId.trim().toLowerCase();
 
     setErrorMessage('');
-    setSuccessMessage('');
     setIsLoading(true);
 
     try {
-      // 4. Call backend registration API
-      logUserActivity('AUTH', `Sending registration payload for ${trimmedName} (${trimmedEmail})`);
-      const result = await registerUser(trimmedName, trimmedEmail, password);
+      logUserActivity('AUTH', `Checking User ID availability for "${trimmedUserId}"`);
 
-      if (result.success) {
-        setSuccessMessage('Account created successfully! Redirecting to login...');
-        logAuthSuccess('SIGNUP', `Account registered successfully for ${trimmedEmail}`, {
-          user: result.user,
-          message: result.message,
-        });
-
-        // Wait 1.5 seconds so user can see success message, then redirect to login
-        setTimeout(() => {
-          logUserActivity('NAV', 'Redirecting from successful Registration to Login screen');
-          router.replace('/login' as any);
-        }, 1500);
-      } else {
-        const failureReason = result.message || 'Registration failed. Try a different email.';
-        logAuthError('SIGNUP', failureReason, {
-          email: trimmedEmail,
-          serverResult: result,
-        });
-        setErrorMessage(failureReason);
+      // Check whether the User ID is already taken in database
+      const checkResult = await checkUserIdAvailability(trimmedUserId);
+      if (!checkResult.available) {
+        const errorMsg = checkResult.message || 'User ID is already taken. Please choose a different User ID.';
+        setErrorMessage(errorMsg);
+        logAuthError('SIGNUP', errorMsg);
+        setIsLoading(false);
+        return;
       }
-    } catch (error: any) {
-      const clientError = error?.message || 'An unexpected error occurred during registration.';
-      logAuthError('SIGNUP', `Client Exception: ${clientError}`, {
-        email: trimmedEmail,
-        stack: error?.stack,
+
+      // User ID is available; proceed to Email & OTP Verification screen
+      logUserActivity('NAV', `Navigating to Email & OTP screen for "${trimmedUserId}"`);
+      router.push({
+        pathname: '/verify-email' as any,
+        params: {
+          fullName: trimmedFullName,
+          userId: trimmedUserId,
+          password: password,
+        },
       });
+    } catch (error: any) {
+      const clientError = error?.message || 'An unexpected error occurred.';
+      logAuthError('SIGNUP', `Client Exception: ${clientError}`);
       setErrorMessage(clientError);
     } finally {
       setIsLoading(false);
@@ -125,129 +122,135 @@ export default function RegisterScreen() {
   };
 
   const handleNavigateToLogin = () => {
-    logUserActivity('INTERACTION', 'User clicked "Already have an account? Log in" link');
+    logUserActivity('INTERACTION', 'User clicked "Already have an account? Log in"');
     router.replace('/login' as any);
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardContainer}
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scrollContent}
+        enableOnAndroid={true}
+        enableAutomaticScroll={true}
+        extraScrollHeight={Platform.OS === 'ios' ? 40 : 100}
+        extraHeight={130}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          {/* Header */}
+        {/* Header */}
           <View style={styles.header}>
+            <View style={styles.brandIconWrapper}>
+              <Ionicons name="chatbubbles" size={38} color="#008069" />
+            </View>
             <Text style={styles.title}>Create Account</Text>
             <Text style={styles.subtitle}>
-              Sign up to connect with friends and family
+              Sign up with WhatsApp Clone to connect with friends
             </Text>
           </View>
 
           {/* Form */}
           <View style={styles.form}>
-            {/* Error Message */}
+            {/* Error Message Box */}
             {errorMessage ? (
               <View style={styles.errorBox}>
-                <Text style={styles.errorText}>⚠️ {errorMessage}</Text>
+                <Ionicons name="alert-circle" size={20} color="#D32F2F" style={styles.msgIcon} />
+                <Text style={styles.errorText}>{errorMessage}</Text>
               </View>
             ) : null}
 
-            {/* Success Message */}
-            {successMessage ? (
-              <View style={styles.successBox}>
-                <Text style={styles.successText}>✓ {successMessage}</Text>
-              </View>
-            ) : null}
-
-            {/* Name Field */}
+            {/* 1. Full Name */}
             <Text style={styles.label}>Full Name</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Your Name"
-              placeholderTextColor="#8696A0"
-              autoCapitalize="words"
-              value={name}
-              onChangeText={(text) => {
-                setName(text);
-                if (errorMessage) setErrorMessage('');
-              }}
-              onEndEditing={() => {
-                if (name.trim()) {
-                  logUserActivity('INTERACTION', 'User finished entering Name in Register', {
-                    name: name.trim(),
-                  });
-                }
-              }}
-            />
+            <View style={styles.inputContainer}>
+              <Ionicons name="person-outline" size={20} color="#667781" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. John Doe"
+                placeholderTextColor="#8696A0"
+                autoCapitalize="words"
+                value={fullName}
+                onChangeText={(text) => {
+                  setFullName(text);
+                  if (errorMessage) setErrorMessage('');
+                }}
+              />
+            </View>
 
-            {/* Email Field */}
-            <Text style={styles.label}>Email address</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="example@mail.com"
-              placeholderTextColor="#8696A0"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={email}
-              onChangeText={(text) => {
-                setEmail(text);
-                if (errorMessage) setErrorMessage('');
-              }}
-              onEndEditing={() => {
-                if (email.trim()) {
-                  logUserActivity('INTERACTION', 'User finished entering Email in Register', {
-                    email: email.trim(),
-                  });
-                }
-              }}
-            />
+            {/* 2. User ID (Unique Username) */}
+            <Text style={styles.label}>User ID (Unique Username)</Text>
+            <View style={styles.inputContainer}>
+              <Ionicons name="at-outline" size={20} color="#667781" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. john_doe (letters, numbers, _)"
+                placeholderTextColor="#8696A0"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={userId}
+                onChangeText={(text) => {
+                  setUserId(text.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+                  if (errorMessage) setErrorMessage('');
+                }}
+              />
+            </View>
+            <Text style={styles.helperText}>Used for login and identifying your account</Text>
 
-            {/* Password Field */}
+            {/* 3. Password */}
             <Text style={styles.label}>Password</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="At least 6 characters"
-              placeholderTextColor="#8696A0"
-              secureTextEntry
-              autoCapitalize="none"
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                if (errorMessage) setErrorMessage('');
-              }}
-              onEndEditing={() => {
-                if (password) {
-                  logUserActivity('INTERACTION', 'User finished entering Password in Register', {
-                    length: password.length,
-                  });
-                }
-              }}
-            />
+            <View style={styles.inputContainer}>
+              <Ionicons name="lock-closed-outline" size={20} color="#667781" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="At least 6 characters"
+                placeholderTextColor="#8696A0"
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                value={password}
+                onChangeText={(text) => {
+                  setPassword(text);
+                  if (errorMessage) setErrorMessage('');
+                }}
+              />
+              <Pressable
+                onPress={() => setShowPassword(!showPassword)}
+                hitSlop={10}
+                style={styles.eyeButton}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+                  size={20}
+                  color="#667781"
+                />
+              </Pressable>
+            </View>
 
-            {/* Confirm Password Field */}
+            {/* 4. Confirm Password */}
             <Text style={styles.label}>Confirm Password</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Repeat your password"
-              placeholderTextColor="#8696A0"
-              secureTextEntry
-              autoCapitalize="none"
-              value={confirmPassword}
-              onChangeText={(text) => {
-                setConfirmPassword(text);
-                if (errorMessage) setErrorMessage('');
-              }}
-              onEndEditing={() => {
-                if (confirmPassword) {
-                  logUserActivity('INTERACTION', 'User finished entering Confirm Password in Register', {
-                    length: confirmPassword.length,
-                    matchesPassword: confirmPassword === password,
-                  });
-                }
-              }}
-            />
+            <View style={styles.inputContainer}>
+              <Ionicons name="shield-checkmark-outline" size={20} color="#667781" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="Repeat your password"
+                placeholderTextColor="#8696A0"
+                secureTextEntry={!showConfirmPassword}
+                autoCapitalize="none"
+                value={confirmPassword}
+                onChangeText={(text) => {
+                  setConfirmPassword(text);
+                  if (errorMessage) setErrorMessage('');
+                }}
+              />
+              <Pressable
+                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                hitSlop={10}
+                style={styles.eyeButton}
+              >
+                <Ionicons
+                  name={showConfirmPassword ? 'eye-outline' : 'eye-off-outline'}
+                  size={20}
+                  color="#667781"
+                />
+              </Pressable>
+            </View>
 
             {/* Register Button */}
             <Pressable
@@ -260,7 +263,10 @@ export default function RegisterScreen() {
               disabled={isLoading}
             >
               {isLoading ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                  <Text style={styles.loadingText}>Checking details...</Text>
+                </View>
               ) : (
                 <Text style={styles.buttonText}>Register</Text>
               )}
@@ -274,9 +280,8 @@ export default function RegisterScreen() {
               </Pressable>
             </View>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        </KeyboardAwareScrollView>
+      </SafeAreaView>
   );
 }
 
@@ -290,95 +295,135 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingTop: 20,
+    paddingBottom: 40,
   },
   header: {
     alignItems: 'center',
-    marginBottom: 28,
+    marginBottom: 24,
+  },
+  brandIconWrapper: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: '#E7F7F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
   },
   title: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '700',
     color: '#008069',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: 15,
+    fontSize: 14,
     color: '#667781',
     textAlign: 'center',
+    paddingHorizontal: 16,
   },
   form: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 420,
     alignSelf: 'center',
   },
   label: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: '#111B21',
     marginBottom: 6,
-    marginTop: 12,
+    marginTop: 14,
+  },
+  helperText: {
+    fontSize: 11,
+    color: '#8696A0',
+    marginTop: 4,
+    marginLeft: 2,
+  },
+  inputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F0F2F5',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E9EDEF',
+    paddingHorizontal: 12,
+  },
+  inputIcon: {
+    marginRight: 8,
   },
   input: {
-    backgroundColor: '#F0F2F5',
-    borderRadius: 8,
-    paddingHorizontal: 14,
+    flex: 1,
     paddingVertical: 12,
     fontSize: 15,
     color: '#111B21',
-    borderWidth: 1,
-    borderColor: '#E9EDEF',
+  },
+  eyeButton: {
+    padding: 6,
   },
   button: {
     backgroundColor: '#008069',
-    borderRadius: 8,
+    borderRadius: 10,
     paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 24,
+    justifyContent: 'center',
+    marginTop: 26,
+    shadowColor: '#008069',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    elevation: 2,
   },
   buttonPressed: {
-    opacity: 0.85,
+    opacity: 0.88,
   },
   buttonDisabled: {
-    backgroundColor: '#80BFA8',
+    backgroundColor: '#7EBCA8',
   },
   buttonText: {
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  loadingText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
+    marginLeft: 10,
   },
   errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#FFEBEE',
-    padding: 10,
-    borderRadius: 6,
-    marginBottom: 10,
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 12,
     borderLeftWidth: 4,
     borderLeftColor: '#D32F2F',
   },
+  msgIcon: {
+    marginRight: 8,
+  },
   errorText: {
+    flex: 1,
     color: '#D32F2F',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '500',
-  },
-  successBox: {
-    backgroundColor: '#E8F5E9',
-    padding: 10,
-    borderRadius: 6,
-    marginBottom: 10,
-    borderLeftWidth: 4,
-    borderLeftColor: '#2E7D32',
-  },
-  successText: {
-    color: '#2E7D32',
-    fontSize: 14,
-    fontWeight: '500',
+    lineHeight: 18,
   },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    marginTop: 20,
+    alignItems: 'center',
+    marginTop: 24,
+    marginBottom: 10,
   },
   footerText: {
     fontSize: 14,
@@ -386,7 +431,7 @@ const styles = StyleSheet.create({
   },
   footerLink: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#008069',
   },
 });

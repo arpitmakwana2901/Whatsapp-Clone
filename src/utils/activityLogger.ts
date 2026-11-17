@@ -46,7 +46,7 @@ export function logUserActivity(
  * Highlighted auth error logger - formats errors prominently so they are immediately visible.
  */
 export function logAuthError(
-  action: 'LOGIN' | 'SIGNUP' | 'AUTH_CHECK',
+  action: 'LOGIN' | 'SIGNUP' | 'AUTH_CHECK' | 'VERIFY_EMAIL',
   errorMessage: string,
   extraDetails?: Record<string, any>
 ): void {
@@ -61,7 +61,7 @@ export function logAuthError(
  * Highlighted auth success logger.
  */
 export function logAuthSuccess(
-  action: 'LOGIN' | 'SIGNUP',
+  action: 'LOGIN' | 'SIGNUP' | 'VERIFY_EMAIL',
   message: string,
   extraDetails?: Record<string, any>
 ): void {

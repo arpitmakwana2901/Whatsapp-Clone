@@ -8,6 +8,8 @@ import { logUserActivity } from '@/utils/activityLogger';
 export interface UserItem {
   _id: string;
   name: string;
+  fullName?: string;
+  userId?: string;
   email: string;
 }
 

@@ -1,35 +1,73 @@
 // src/services/authService.ts
-// Handles API calls to Express backend using fetch() with detailed activity and error logging.
+// Handles authentication API calls to Express backend with activity and error logging.
 
 import { API_BASE_URL } from '@/constants/api';
 import { logAuthError, logAuthSuccess, logUserActivity } from '@/utils/activityLogger';
 
 // Standard response interface matching Express backend responses
+export interface AuthUser {
+  id?: string;
+  _id?: string;
+  fullName: string;
+  name?: string;
+  userId: string;
+  email: string;
+  isEmailVerified?: boolean;
+}
+
 export interface AuthResponse {
   success: boolean;
   message: string;
   token?: string;
-  user?: {
-    id?: string;
-    name: string;
-    email: string;
-  };
+  user?: AuthUser;
+  email?: string;
+  userId?: string;
+  isEmailVerified?: boolean;
+  retryAfter?: number;
 }
 
-// 1. Register a new user
+// 0. Check User ID (Username) availability
+export const checkUserIdAvailability = async (
+  userId: string
+): Promise<{ success: boolean; available: boolean; message: string }> => {
+  const endpoint = `${API_BASE_URL}/auth/check-user-id`;
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ userId: userId.trim().toLowerCase() }),
+    });
+
+    const data = await response.json();
+    return data;
+  } catch (error: any) {
+    return {
+      success: false,
+      available: false,
+      message: error?.message || 'Failed to check User ID availability',
+    };
+  }
+};
+
+// 1. Register a new user and initiate email OTP
 export const registerUser = async (
-  name: string,
+  fullName: string,
+  userId: string,
   email: string,
-  password: string
+  password: string,
+  confirmPassword?: string
 ): Promise<AuthResponse> => {
-  const endpoint = `${API_BASE_URL}/user/registration`;
+  const endpoint = `${API_BASE_URL}/auth/register`;
   const sanitizedEmail = email.trim().toLowerCase();
-  const trimmedName = name.trim();
+  const trimmedFullName = fullName.trim();
+  const trimmedUserId = userId.trim().toLowerCase();
 
   logUserActivity('API', 'Initiating registration API request', {
     url: endpoint,
     method: 'POST',
-    user: { name: trimmedName, email: sanitizedEmail },
+    user: { fullName: trimmedFullName, userId: trimmedUserId, email: sanitizedEmail },
   });
 
   try {
@@ -39,16 +77,12 @@ export const registerUser = async (
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        name: trimmedName,
+        fullName: trimmedFullName,
+        userId: trimmedUserId,
         email: sanitizedEmail,
         password,
+        confirmPassword: confirmPassword || password,
       }),
-    });
-
-    logUserActivity('API', `Registration HTTP response received`, {
-      status: response.status,
-      statusText: response.statusText,
-      ok: response.ok,
     });
 
     let data: AuthResponse;
@@ -68,7 +102,8 @@ export const registerUser = async (
 
     if (response.ok && data.success) {
       logAuthSuccess('SIGNUP', `Registration succeeded for ${sanitizedEmail}`, {
-        user: data.user,
+        userId: trimmedUserId,
+        email: sanitizedEmail,
         message: data.message,
       });
     } else {
@@ -86,7 +121,7 @@ export const registerUser = async (
       url: endpoint,
       errorName: error?.name,
       errorMessage,
-      hint: `Check if your backend is running on ${API_BASE_URL} and your device/emulator has network access.`,
+      hint: `Check if your backend is running on ${API_BASE_URL}`,
     });
 
     return {
@@ -96,18 +131,21 @@ export const registerUser = async (
   }
 };
 
-// 2. Login an existing user
-export const loginUser = async (
+// 2. Verify email with 6-digit OTP
+export const verifyEmailOtp = async (
   email: string,
-  password: string
+  otp: string,
+  userId?: string
 ): Promise<AuthResponse> => {
-  const endpoint = `${API_BASE_URL}/user/login`;
+  const endpoint = `${API_BASE_URL}/auth/verify-email`;
   const sanitizedEmail = email.trim().toLowerCase();
+  const cleanOtp = otp.trim();
 
-  logUserActivity('API', 'Initiating login API request', {
+  logUserActivity('API', 'Submitting email OTP verification', {
     url: endpoint,
-    method: 'POST',
     email: sanitizedEmail,
+    userId,
+    otpLength: cleanOtp.length,
   });
 
   try {
@@ -118,14 +156,103 @@ export const loginUser = async (
       },
       body: JSON.stringify({
         email: sanitizedEmail,
-        password,
+        userId: userId ? userId.trim().toLowerCase() : undefined,
+        otp: cleanOtp,
       }),
     });
 
-    logUserActivity('API', `Login HTTP response received`, {
-      status: response.status,
-      statusText: response.statusText,
-      ok: response.ok,
+    let data: AuthResponse;
+    try {
+      data = await response.json();
+    } catch (parseError: any) {
+      const parseErrorMessage = `Failed to parse backend response (${parseError.message})`;
+      return {
+        success: false,
+        message: parseErrorMessage,
+      };
+    }
+
+    if (response.ok && data.success) {
+      logAuthSuccess('VERIFY_EMAIL', `Email verified successfully for ${sanitizedEmail}`);
+    } else {
+      logAuthError('VERIFY_EMAIL', data.message || `HTTP ${response.status}`);
+    }
+
+    return data;
+  } catch (error: any) {
+    const errorMessage = error?.message || 'Unknown network error';
+    return {
+      success: false,
+      message: `Network error: ${errorMessage}. Please check your connection.`,
+    };
+  }
+};
+
+// 3. Resend verification OTP
+export const resendVerificationOtp = async (
+  email: string,
+  userId?: string
+): Promise<AuthResponse> => {
+  const endpoint = `${API_BASE_URL}/auth/resend-otp`;
+  const sanitizedEmail = email.trim().toLowerCase();
+
+  logUserActivity('API', 'Requesting OTP resend', { email: sanitizedEmail, userId });
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: sanitizedEmail,
+        userId: userId ? userId.trim().toLowerCase() : undefined,
+      }),
+    });
+
+    let data: AuthResponse;
+    try {
+      data = await response.json();
+    } catch (parseError: any) {
+      return {
+        success: false,
+        message: `Failed to parse backend response (${parseError.message})`,
+      };
+    }
+
+    return data;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: `Network error: ${error?.message || 'Unable to reach backend'}`,
+    };
+  }
+};
+
+// 4. Login using User ID and Password ONLY
+export const loginUser = async (
+  userId: string,
+  password: string
+): Promise<AuthResponse> => {
+  const endpoint = `${API_BASE_URL}/auth/login`;
+  const sanitizedUserId = userId.trim();
+
+  logUserActivity('API', 'Initiating login API request', {
+    url: endpoint,
+    method: 'POST',
+    userId: sanitizedUserId,
+  });
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        userId: sanitizedUserId,
+        password,
+      }),
     });
 
     let data: AuthResponse;
@@ -144,7 +271,7 @@ export const loginUser = async (
     }
 
     if (response.ok && data.success) {
-      logAuthSuccess('LOGIN', `Login succeeded for ${sanitizedEmail}`, {
+      logAuthSuccess('LOGIN', `Login succeeded for ${sanitizedUserId}`, {
         user: data.user,
         hasToken: !!data.token,
       });
@@ -163,12 +290,35 @@ export const loginUser = async (
       url: endpoint,
       errorName: error?.name,
       errorMessage,
-      hint: `Check if your backend is running on ${API_BASE_URL} and your device/emulator has network access.`,
+      hint: `Check if your backend is running on ${API_BASE_URL}`,
     });
 
     return {
       success: false,
       message: `Network error: ${errorMessage}. Please check if the backend server is reachable at ${API_BASE_URL}`,
+    };
+  }
+};
+
+// 5. Fetch current authenticated user
+export const fetchCurrentUser = async (token: string): Promise<AuthResponse> => {
+  const endpoint = `${API_BASE_URL}/auth/me`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const data: AuthResponse = await response.json();
+    return data;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error?.message || 'Network error fetching user details',
     };
   }
 };

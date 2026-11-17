@@ -11,8 +11,12 @@ import { logUserActivity } from '@/utils/activityLogger';
 
 export interface User {
   id?: string;
-  name: string;
+  _id?: string;
+  name?: string;
+  fullName: string;
+  userId: string;
   email: string;
+  isEmailVerified?: boolean;
 }
 
 interface AuthContextType {

@@ -1,14 +1,14 @@
 const express = require("express");
-const {
-  registerUser,
-  loginUser,
-  getAllUsers,
-} = require("../controllers/userController");
+const { getAllUsers } = require("../controllers/userController");
+const { register, login } = require("../controllers/authController");
 
 const userRoute = express.Router();
 
-userRoute.post("/registration", registerUser);
-userRoute.post("/login", loginUser);
+// Get list of registered contacts
 userRoute.get("/", getAllUsers);
+
+// Backward compatibility redirects/aliases
+userRoute.post("/registration", register);
+userRoute.post("/login", login);
 
 module.exports = userRoute;

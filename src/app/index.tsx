@@ -114,7 +114,8 @@ export default function ChatsScreen() {
         <View>
           <Text style={styles.appTitle}>WhatsApp</Text>
           <Text style={styles.userGreeting}>
-            Logged in as <Text style={styles.boldName}>{user?.name || 'User'}</Text>
+            Logged in as <Text style={styles.boldName}>{user?.fullName || user?.name || 'User'}</Text>
+            {user?.userId ? ` (@${user.userId})` : ''}
           </Text>
         </View>
 
@@ -199,7 +200,7 @@ export default function ChatsScreen() {
                     {item.name}
                   </Text>
                   <Text style={styles.userEmail} numberOfLines={1}>
-                    {item.email}
+                    {item.userId ? `@${item.userId} • ` : ''}{item.email}
                   </Text>
                 </View>
 

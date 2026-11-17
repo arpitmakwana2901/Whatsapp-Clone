@@ -4,9 +4,11 @@ const http = require("http");
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 const connection = require("./config/db");
+const authRoute = require("./routes/authRoute");
 const userRoute = require("./routes/userRoute");
 const productRouter = require("./routes/productRoute");
 const MessageModel = require("./model/messageModel");
@@ -43,7 +45,8 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Existing Routes
+// Authentication and Application Routes
+app.use("/auth", authRoute);
 app.use("/user", userRoute);
 app.use("/product", productRouter);
 
