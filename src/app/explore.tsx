@@ -1,188 +1,315 @@
-// # Updates
+import React, { useEffect, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Plus, Sparkles, X } from 'lucide-react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { useEffect } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { ExternalLink } from '@/components/external-link';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/context/AuthContext';
+import { mockStatusStories } from '@/data/mockChats';
+import { useAuroraTheme } from '@/theme';
+import { MockStatusStory } from '@/types/chat';
+import { AuroraBackground } from '@/components/ui/AuroraBackground';
+import { Avatar } from '@/components/ui/Avatar';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { IconButton } from '@/components/ui/IconButton';
 import { logUserActivity } from '@/utils/activityLogger';
 
-export default function TabTwoScreen() {
+export default function StatusScreen() {
+  const { user } = useAuth();
+  const insets = useSafeAreaInsets();
+  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
+  const [selectedStory, setSelectedStory] = useState<MockStatusStory | null>(
+    null,
+  );
+  const [viewedIds, setViewedIds] = useState<string[]>([]);
+
   useEffect(() => {
-    logUserActivity('NAV', 'User opened Updates / Explore tab');
+    logUserActivity('NAV', 'User opened Updates / Status tab');
   }, []);
 
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
+  const openStory = (story: MockStatusStory) => {
+    setSelectedStory(story);
+    if (!viewedIds.includes(story.id)) {
+      setViewedIds((prev) => [...prev, story.id]);
+    }
   };
-  const theme = useTheme();
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+  const myName = user?.fullName || user?.name || 'You';
 
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
+      edges={['top', 'left', 'right']}
+    >
+      <AuroraBackground />
 
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
-                />
-              </ThemedView>
-            </Pressable>
-          </ExternalLink>
-        </ThemedView>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingHorizontal: spacing.lg,
+          paddingTop: spacing.sm,
+          paddingBottom: Math.max(insets.bottom, spacing.md) + 100,
+          gap: spacing.lg,
+        }}
+      >
+        <View style={styles.header}>
+          <View>
+            <Text style={[typography.display, { color: colors.text.primary }]}>
+              Status
+            </Text>
+            <Text style={[typography.caption, { color: colors.text.secondary }]}>
+              Moments & live updates from your circle
+            </Text>
+          </View>
+          <LinearGradient
+            colors={colors.accent.gradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[styles.orbBadge, shadows.glow, { borderRadius: radius.md }]}
+          >
+            <Sparkles size={18} color={colors.text.onAccent} />
+          </LinearGradient>
+        </View>
 
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+        {/* My Status Card */}
+        <Animated.View entering={FadeInDown.duration(220)}>
+          <GlassCard elevated padding={spacing.md}>
+            <View style={[styles.storyRow, { gap: spacing.md }]}>
+              <View style={{ position: 'relative' }}>
+                <Avatar name={myName} size={56} hasUnreadRing />
+                <LinearGradient
+                  colors={colors.accent.gradient}
+                  style={[
+                    styles.addBadge,
+                    {
+                      borderRadius: radius.full,
+                      borderColor: colors.bg.secondary,
+                    },
+                  ]}
+                >
+                  <Plus size={12} color={colors.text.onAccent} />
+                </LinearGradient>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    typography.bodySemiBold,
+                    { color: colors.text.primary },
+                  ]}
+                >
+                  My Status
+                </Text>
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: colors.text.muted, marginTop: 2 },
+                  ]}
+                >
+                  Share a photo, note, or pulse update
+                </Text>
+              </View>
+            </View>
+          </GlassCard>
+        </Animated.View>
 
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
-              </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
+        <Text
+          style={[
+            typography.micro,
+            {
+              color: colors.text.muted,
+              letterSpacing: 1.4,
+              fontWeight: '700',
+            },
+          ]}
+        >
+          RECENT UPDATES
+        </Text>
+
+        <View style={{ gap: spacing.sm }}>
+          {mockStatusStories.map((story, idx) => {
+            const isViewed = story.viewed || viewedIds.includes(story.id);
+            return (
+              <Animated.View
+                key={story.id}
+                entering={FadeInDown.duration(220).delay(idx * 45)}
+              >
+                <Pressable onPress={() => openStory(story)}>
+                  <GlassCard padding={spacing.md}>
+                    <View style={[styles.storyRow, { gap: spacing.md }]}>
+                      <Avatar
+                        name={story.name}
+                        size={54}
+                        hasUnreadRing={!isViewed}
+                        accentGradient={story.accentPair}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.storyTop}>
+                          <Text
+                            style={[
+                              typography.bodySemiBold,
+                              { color: colors.text.primary },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {story.name}
+                          </Text>
+                          <Text
+                            style={[
+                              typography.micro,
+                              { color: colors.text.muted },
+                            ]}
+                          >
+                            {story.timestamp}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[
+                            typography.caption,
+                            { color: colors.text.secondary, marginTop: 3 },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {story.caption}
+                        </Text>
+                      </View>
+                    </View>
+                  </GlassCard>
+                </Pressable>
+              </Animated.View>
+            );
+          })}
+        </View>
+      </ScrollView>
+
+      {/* Story Viewer Modal */}
+      <Modal
+        visible={Boolean(selectedStory)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedStory(null)}
+      >
+        <SafeAreaView
+          style={[styles.storyModal, { backgroundColor: colors.bg.primary }]}
+        >
+          <AuroraBackground />
+          <View
+            style={[
+              styles.storyModalHeader,
+              { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+            ]}
+          >
+            <View style={[styles.storyRow, { gap: spacing.md, flex: 1 }]}>
+              <Avatar
+                name={selectedStory?.name}
+                size={44}
+                accentGradient={selectedStory?.accentPair}
               />
-            </ThemedView>
-          </Collapsible>
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    typography.bodySemiBold,
+                    { color: colors.text.primary },
+                  ]}
+                >
+                  {selectedStory?.name}
+                </Text>
+                <Text style={[typography.micro, { color: colors.text.muted }]}>
+                  {selectedStory?.timestamp}
+                </Text>
+              </View>
+            </View>
+            <IconButton
+              icon={<X size={20} color={colors.text.primary} />}
+              onPress={() => setSelectedStory(null)}
+            />
+          </View>
 
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+          <View style={[styles.storyContent, { padding: spacing.xxl }]}>
+            <LinearGradient
+              colors={selectedStory?.accentPair ?? colors.accent.gradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[
+                styles.storyCard,
+                shadows.glow,
+                { borderRadius: radius.xl, padding: spacing.xxl },
+              ]}
+            >
+              <Text
+                style={[
+                  typography.h1,
+                  { color: colors.text.onAccent, textAlign: 'center' },
+                ]}
+              >
+                {selectedStory?.caption}
+              </Text>
+            </LinearGradient>
+          </View>
+        </SafeAreaView>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
+  safeArea: {
     flex: 1,
   },
-  contentContainer: {
+  header: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  orbBadge: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  container: {
-    maxWidth: MaxContentWidth,
-    flexGrow: 1,
-  },
-  titleContainer: {
-    gap: Spacing.three,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
+  storyRow: {
     flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
+    alignItems: 'center',
+  },
+  storyTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  addBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderWidth: 2,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.one,
+  },
+  storyModal: {
+    flex: 1,
+  },
+  storyModalHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
   },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-  },
-  collapsibleContent: {
+  storyContent: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  imageTutorial: {
+  storyCard: {
     width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
-  },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
+    minHeight: 260,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

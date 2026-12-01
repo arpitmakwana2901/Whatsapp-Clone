@@ -13,6 +13,10 @@ export interface AuthUser {
   userId: string;
   email: string;
   isEmailVerified?: boolean;
+  avatarUrl?: string | null;
+  about?: string;
+  showLastSeen?: boolean;
+  showReadReceipts?: boolean;
 }
 
 export interface AuthResponse {

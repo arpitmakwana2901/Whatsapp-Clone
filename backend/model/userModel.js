@@ -31,6 +31,32 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isOnline: {
+      type: Boolean,
+      default: false,
+    },
+    lastSeen: {
+      type: Date,
+      default: Date.now,
+    },
+    avatarUrl: {
+      type: String,
+      default: null,
+    },
+    about: {
+      type: String,
+      default: "Hey there! I am using TAVRA.",
+      trim: true,
+      maxlength: 200,
+    },
+    showLastSeen: {
+      type: Boolean,
+      default: true,
+    },
+    showReadReceipts: {
+      type: Boolean,
+      default: true,
+    },
   },
   {
     timestamps: true,

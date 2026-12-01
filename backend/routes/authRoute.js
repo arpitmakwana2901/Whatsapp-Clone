@@ -19,7 +19,8 @@ const authLimiter = rateLimit({
   max: 40,
   message: {
     success: false,
-    message: "Too many authentication attempts from this IP, please try again after 15 minutes.",
+    message:
+      "Too many authentication attempts from this IP, please try again after 15 minutes.",
   },
   standardHeaders: true,
   legacyHeaders: false,
@@ -31,7 +32,8 @@ const resendLimiter = rateLimit({
   max: 6,
   message: {
     success: false,
-    message: "Too many verification code requests. Please wait a few minutes before trying again.",
+    message:
+      "Too many verification code requests. Please wait a few minutes before trying again.",
   },
   standardHeaders: true,
   legacyHeaders: false,

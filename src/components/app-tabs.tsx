@@ -1,49 +1,58 @@
-import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
-
-import { Colors } from '@/constants/theme';
+import React, { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { usePathname } from 'expo-router';
+import { TabList, Tabs, TabSlot, TabTrigger } from 'expo-router/ui';
+import {
+  AURORA_TABS,
+  TabBar,
+  TabBarButton,
+} from '@/components/ui/TabBar';
+import { useAuroraTheme } from '@/theme';
 
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const pathname = usePathname();
+  const { colors } = useAuroraTheme();
+
+  const activeIndex = useMemo(() => {
+    const idx = AURORA_TABS.findIndex((t) =>
+      t.href === '/'
+        ? pathname === '/' || pathname === '/index'
+        : pathname.startsWith(t.href),
+    );
+    return idx >= 0 ? idx : 0;
+  }, [pathname]);
 
   return (
-    <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: '#008069' } }}
-    >
-      <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Chats</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="explore">
-        <NativeTabs.Trigger.Label>Updates</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="communities">
-        <NativeTabs.Trigger.Label>Communities</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="calls">
-        <NativeTabs.Trigger.Label>Calls</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-    </NativeTabs>
+    <View style={[styles.root, { backgroundColor: colors.bg.primary }]}>
+      <Tabs style={styles.tabs}>
+        <TabSlot style={styles.slot} />
+        <TabList asChild>
+          <TabBar activeIndex={activeIndex}>
+            {AURORA_TABS.map((tab) => (
+              <TabTrigger
+                key={tab.name}
+                name={tab.name}
+                href={tab.href as any}
+                asChild
+              >
+                <TabBarButton routeName={tab.name} label={tab.label} />
+              </TabTrigger>
+            ))}
+          </TabBar>
+        </TabList>
+      </Tabs>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  tabs: {
+    flex: 1,
+  },
+  slot: {
+    flex: 1,
+  },
+});

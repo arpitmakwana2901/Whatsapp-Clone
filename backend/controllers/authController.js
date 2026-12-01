@@ -6,6 +6,7 @@ const dns = require("dns").promises;
 const UserModel = require("../model/userModel");
 const PendingRegistrationModel = require("../model/pendingRegistrationModel");
 const { sendVerificationEmail } = require("../services/emailService");
+const { formatAuthUser } = require("../utils/userFormatter");
 
 // Helper to hash OTP using SHA-256
 const hashOtp = (otp) => {
@@ -287,16 +288,9 @@ const verifyEmail = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Email verified successfully! Welcome to WhatsApp Clone.",
+      message: "Email verified successfully! Welcome to TAVRA.",
       token,
-      user: {
-        id: newUser._id,
-        fullName: newUser.fullName,
-        name: newUser.fullName,
-        userId: newUser.userId,
-        email: newUser.email,
-        isEmailVerified: true,
-      },
+      user: formatAuthUser(newUser),
     });
   } catch (error) {
     console.error(`[AUTH] [${timestamp}] 🚨 Error during OTP verification:`, error.message);
@@ -469,14 +463,7 @@ const login = async (req, res) => {
       success: true,
       message: "Login successful",
       token,
-      user: {
-        id: user._id,
-        fullName: user.fullName || user.name,
-        name: user.fullName || user.name,
-        userId: user.userId,
-        email: user.email,
-        isEmailVerified: user.isEmailVerified,
-      },
+      user: formatAuthUser(user),
     });
   } catch (error) {
     console.error(`[AUTH] [${timestamp}] 🚨 Server error during login:`, error.message);
@@ -508,16 +495,7 @@ const getMe = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      user: {
-        id: user._id,
-        fullName: user.fullName || user.name,
-        name: user.fullName || user.name,
-        userId: user.userId,
-        email: user.email,
-        isEmailVerified: user.isEmailVerified,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
+      user: formatAuthUser(user),
     });
   } catch (error) {
     console.error(`[AUTH] [${timestamp}] 🚨 Error fetching profile:`, error.message);

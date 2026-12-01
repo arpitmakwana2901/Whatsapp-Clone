@@ -12,8 +12,8 @@ const getTransporter = () => {
       transporter: nodemailer.createTransport({ jsonTransport: true }),
       fromAddress:
         process.env.EMAIL_FROM ||
-        '"WhatsApp Clone" <no-reply@whatsappclone.com>',
-      isTest: true,
+        '"TAVRA" <no-reply@tavra.com>',
+      isTest: true, 
     };
   }
 
@@ -50,7 +50,7 @@ const getTransporter = () => {
 
   return {
     transporter,
-    fromAddress: process.env.EMAIL_FROM || `"WhatsApp Clone" <${user}>`,
+    fromAddress: process.env.EMAIL_FROM || `"TAVRA" <${user}>`,
     isTest: false,
   };
 };
@@ -178,35 +178,35 @@ const sendVerificationEmail = async (email, otp, fullName = "User") => {
     <body>
       <div class="container">
         <div class="header">
-          <h1>WhatsApp Clone</h1>
+          <h1>TAVRA</h1>
         </div>
         <div class="content">
           <div class="greeting">Hello <strong>${fullName}</strong>,</div>
           <p class="text">
-            Thank you for registering with WhatsApp Clone! Please use the following 6-digit verification code to complete your email verification and activate your account:
+            Thank you for registering with TAVRA! Please use the following 6-digit verification code to complete your email verification and activate your account:
           </p>
           <div class="otp-box">
             <div class="otp-code">${otp}</div>
             <div class="expiry-note">⏱️ Valid for 5 minutes only</div>
           </div>
           <div class="security-warning">
-            🔒 <strong>Security Warning:</strong> Never share this verification code with anyone. WhatsApp staff will never ask you for your code.
+            🔒 <strong>Security Warning:</strong> Never share this verification code with anyone. TAVRA staff will never ask you for your code.
           </div>
         </div>
         <div class="footer">
-          &copy; ${new Date().getFullYear()} WhatsApp Clone. All rights reserved.
+          &copy; ${new Date().getFullYear()} TAVRA. All rights reserved.
         </div>
       </div>
     </body>
     </html>
   `;
 
-  const textContent = `Hello ${fullName},\n\nYour WhatsApp Clone verification code is: ${otp}\n\nThis code will expire in 5 minutes. Never share this code with anyone.\n\nThank you,\nWhatsApp Clone Team`;
+  const textContent = `Hello ${fullName},\n\nYour TAVRA verification code is: ${otp}\n\nThis code will expire in 5 minutes. Never share this code with anyone.\n\nThank you,\nTAVRA Team`;
 
   const mailOptions = {
     from: fromAddress,
     to: email,
-    subject: `Your WhatsApp Verification Code: ${otp}`,
+    subject: `Your TAVRA Verification Code: ${otp}`,
     text: textContent,
     html: htmlContent,
   };

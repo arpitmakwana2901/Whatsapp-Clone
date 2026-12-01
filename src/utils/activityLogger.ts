@@ -1,5 +1,5 @@
 // src/utils/activityLogger.ts
-// Comprehensive User Activity Logger for WhatsApp Clone
+// Comprehensive User Activity Logger for TAVRA
 // Clearly prints all user interactions, inputs, auth attempts, errors, and system events.
 
 export type ActivityCategory =

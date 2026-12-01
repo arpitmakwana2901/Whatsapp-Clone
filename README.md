@@ -1,56 +1,60 @@
-# Welcome to your Expo app 👋
+# TAVRA — Aurora UI
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**TAVRA** is a real-time mobile messaging application built with **Expo**, **React Native**, **TypeScript**, **Expo Router**, **Zustand**, **Reanimated**, **FlashList**, and **Socket.IO**.
 
-## Get started
+The UI uses the **Aurora** design language: dark-first deep space navy surfaces, frosted glass layers, electric violet (`#6C5CE7`) & aqua mint (`#00D9C0`) gradients, rounded-square avatars, and tactile Reanimated micro-interactions—while keeping all existing authentication, REST API, Socket.IO, media upload, and voice recording functionality intact.
 
-1. Install dependencies
+## How to Run
+
+1. **Install dependencies**
 
    ```bash
    npm install
    ```
 
-2. Start the app
+2. **Start the Expo dev server**
 
    ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+3. **Run typecheck & lint**
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+   ```bash
+   npx tsc --noEmit
+   npx expo lint
+   ```
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Folder Structure
 
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```text
+src/
+├── app/                   # Expo Router screens (tabs, chat detail, auth flow)
+│   ├── _layout.tsx        # Root layout, Inter font loading, Aurora theme & auth guard
+│   ├── index.tsx          # Chats home screen (FlashList, filters, swipe actions, New Chat modal)
+│   ├── chat.tsx           # Conversation screen (bubbles, typing dots, voice notes, media)
+│   ├── calls.tsx          # Calls tab
+│   ├── explore.tsx        # Status / Updates tab
+│   ├── communities.tsx    # Communities screen
+│   ├── settings.tsx       # Settings tab (profile card, Dark/Light toggle, grouped rows, logout)
+│   └── (auth)/            # Login, Register, and Email OTP verification screens
+├── components/
+│   ├── app-tabs.tsx       # Floating pill-shaped glass tab bar using expo-router/ui
+│   ├── chat/              # MessageBubble, SwipeableMessage, MessageActionModal, VoiceNotePlayer, etc.
+│   └── ui/                # Reusable Aurora atoms & molecules (Avatar, Badge, GlassCard, etc.)
+├── context/               # Existing AuthContext preserving session & socket lifecycle
+├── data/                  # Mock data (mockChats.ts, mockMessages.ts)
+├── hooks/                 # Custom hooks (useAuroraPress)
+├── services/              # Existing API, Socket.IO, and storage services
+├── store/                 # Zustand stores with AsyncStorage persistence (Theme, Chat UI, User prefs)
+├── theme/                 # Aurora colors (Dark & Light), Inter typography, spacing, radius, shadows
+├── types/                 # Strict TypeScript interfaces
+└── utils/                 # Formatting helpers & activity logger
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Key Design Decisions
 
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- **Dark-first Aurora Palette + Light Mode Toggle**: `#0A0E1A` deep space navy primary canvas paired with `#121826` / `#1A2236` glass surfaces, `#6C5CE7` electric violet accents, and `#00D9C0` aqua-mint sent message gradients, persisted via `useThemeStore` + `AsyncStorage`.
+- **Distinctive Rounded-Square Avatars**: 56px rounded-square tiles (`borderRadius: size * 0.3`) with gradient unread rings and online status indicators.
+- **Floating Glass Pill Tab Bar**: Built with `expo-router/ui` (`Tabs`, `TabList`, `TabTrigger`) and Reanimated spring indicator sliding behind the active tab.
+- **Preserved Backend & Real-Time Logic**: Existing `AuthContext`, `socketService`, `messageService`, `userService`, voice recording (`expo-audio`), media picking (`expo-image-picker`, `expo-document-picker`), and OTP auth flows remain untouched in behavior.

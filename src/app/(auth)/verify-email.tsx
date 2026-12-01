@@ -12,7 +12,17 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Mail,
+  Send,
+  ShieldCheck,
+  UserCircle2,
+} from 'lucide-react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
@@ -23,14 +33,24 @@ import {
   resendVerificationOtp,
   verifyEmailOtp,
 } from '@/services/authService';
-import { logAuthError, logAuthSuccess, logUserActivity } from '@/utils/activityLogger';
+import { useAuroraTheme } from '@/theme';
+import { AuroraBackground } from '@/components/ui/AuroraBackground';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { GradientButton } from '@/components/ui/GradientButton';
+import { IconButton } from '@/components/ui/IconButton';
+import {
+  logAuthError,
+  logAuthSuccess,
+  logUserActivity,
+} from '@/utils/activityLogger';
 
-const OTP_EXPIRY_SECONDS = 300; // 5 minutes
-const RESEND_COOLDOWN_SECONDS = 60; // 60 seconds
+const OTP_EXPIRY_SECONDS = 300;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function VerifyEmailScreen() {
   const router = useRouter();
   const { login } = useAuth();
+  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
 
   const params = useLocalSearchParams<{
     fullName?: string;
@@ -43,38 +63,33 @@ export default function VerifyEmailScreen() {
   const userId = params.userId || '';
   const initialPassword = params.password || '';
 
-  // Email state
   const [email, setEmail] = useState(params.email || '');
   const [isOtpSent, setIsOtpSent] = useState(Boolean(params.email));
   const [isSendingOtp, setIsSendingOtp] = useState(false);
 
-  // OTP Input State (6 digits)
   const [otp, setOtp] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
 
-  // Timers: 5-minute expiry countdown & 60-second resend cooldown
   const [expirySeconds, setExpirySeconds] = useState(OTP_EXPIRY_SECONDS);
   const [resendCooldown, setResendCooldown] = useState(RESEND_COOLDOWN_SECONDS);
 
-  // Status & error messages
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState(
-    params.email ? 'A 6-digit verification code has been sent to your email.' : ''
+    params.email
+      ? 'A 6-digit verification code has been sent to your email.'
+      : '',
   );
 
-  const otpInputRef = useRef<any>(null);
-  const scrollViewRef = useRef<any>(null);
+  const otpInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const scrollViewRef = useRef<KeyboardAwareScrollView>(null);
 
   const scrollToTop = () => {
     if (scrollViewRef.current?.scrollToPosition) {
       scrollViewRef.current.scrollToPosition(0, 0, true);
-    } else if (scrollViewRef.current?.scrollTo) {
-      scrollViewRef.current.scrollTo({ y: 0, animated: true });
     }
   };
 
-  // Countdown timer effect
   useEffect(() => {
     if (!isOtpSent) return;
 
@@ -86,30 +101,39 @@ export default function VerifyEmailScreen() {
     return () => clearInterval(timer);
   }, [isOtpSent]);
 
-  // Format seconds to MM:SS
   const formatTime = (totalSeconds: number): string => {
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;
-    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+    return `${minutes.toString().padStart(2, '0')}:${seconds
+      .toString()
+      .padStart(2, '0')}`;
   };
 
-  // STEP 1: Send OTP to Email
   const handleSendOtp = async () => {
     Keyboard.dismiss();
 
     const trimmedEmail = email.trim().toLowerCase();
 
-    // Validation: check if original email is entered
     if (!trimmedEmail) {
-      setErrorMessage('Email not found. Please enter your original email address.');
-      logAuthError('SIGNUP', 'Email not found: User clicked OTP without entering an email address');
+      setErrorMessage(
+        'Email not found. Please enter your original email address.',
+      );
+      logAuthError(
+        'SIGNUP',
+        'Email not found: User clicked OTP without entering an email address',
+      );
       return;
     }
 
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
     if (!emailRegex.test(trimmedEmail)) {
-      setErrorMessage('Email not found. Please enter a valid, original email address.');
-      logAuthError('SIGNUP', `Email not found: Invalid pattern "${trimmedEmail}"`);
+      setErrorMessage(
+        'Email not found. Please enter a valid, original email address.',
+      );
+      logAuthError(
+        'SIGNUP',
+        `Email not found: Invalid pattern "${trimmedEmail}"`,
+      );
       return;
     }
 
@@ -118,13 +142,16 @@ export default function VerifyEmailScreen() {
     setIsSendingOtp(true);
 
     try {
-      logUserActivity('AUTH', `Requesting OTP dispatch for email: ${trimmedEmail} (@${userId})`);
+      logUserActivity(
+        'AUTH',
+        `Requesting OTP dispatch for email: ${trimmedEmail} (@${userId})`,
+      );
 
       const result = await registerUser(
         fullName,
         userId,
         trimmedEmail,
-        initialPassword
+        initialPassword,
       );
 
       if (result.success) {
@@ -134,18 +161,22 @@ export default function VerifyEmailScreen() {
         setExpirySeconds(OTP_EXPIRY_SECONDS);
         setResendCooldown(RESEND_COOLDOWN_SECONDS);
 
-        // Smoothly scroll to top so OTP boxes and verify button are in prime view
         setTimeout(() => {
           scrollToTop();
           otpInputRef.current?.focus();
         }, 300);
       } else {
-        const failureReason = result.message || 'Failed to send verification code. Please try again.';
+        const failureReason =
+          result.message ||
+          'Failed to send verification code. Please try again.';
         logAuthError('SIGNUP', failureReason);
         setErrorMessage(failureReason);
       }
-    } catch (error: any) {
-      const clientError = error?.message || 'An unexpected error occurred while sending OTP.';
+    } catch (error: unknown) {
+      const clientError =
+        error instanceof Error
+          ? error.message
+          : 'An unexpected error occurred while sending OTP.';
       logAuthError('SIGNUP', `Exception: ${clientError}`);
       setErrorMessage(clientError);
     } finally {
@@ -153,7 +184,6 @@ export default function VerifyEmailScreen() {
     }
   };
 
-  // STEP 2: Verify OTP
   const handleVerify = async (codeToVerify?: string) => {
     Keyboard.dismiss();
 
@@ -161,7 +191,9 @@ export default function VerifyEmailScreen() {
     const trimmedEmail = email.trim().toLowerCase();
 
     if (!trimmedEmail) {
-      setErrorMessage('Email not found. Please enter your original email address.');
+      setErrorMessage(
+        'Email not found. Please enter your original email address.',
+      );
       return;
     }
 
@@ -171,7 +203,9 @@ export default function VerifyEmailScreen() {
     }
 
     if (expirySeconds === 0) {
-      setErrorMessage('Verification code has expired. Please tap Resend Code.');
+      setErrorMessage(
+        'Verification code has expired. Please tap Resend Code.',
+      );
       return;
     }
 
@@ -188,9 +222,8 @@ export default function VerifyEmailScreen() {
           user: result.user,
         });
 
-        setSuccessMessage('Email verified successfully! Welcome to WhatsApp.');
+        setSuccessMessage('Email verified successfully! Welcome to TAVRA.');
 
-        // Activate user session in AuthContext & SecureStore
         await login(result.token, {
           id: result.user.id || result.user._id,
           fullName: result.user.fullName || result.user.name || fullName,
@@ -200,17 +233,20 @@ export default function VerifyEmailScreen() {
           isEmailVerified: true,
         });
 
-        // Navigate to the main Chats screen
         setTimeout(() => {
           router.replace('/' as any);
         }, 800);
       } else {
-        const failureReason = result.message || 'Incorrect verification code. Please try again.';
+        const failureReason =
+          result.message || 'Incorrect verification code. Please try again.';
         logAuthError('VERIFY_EMAIL', failureReason);
         setErrorMessage(failureReason);
       }
-    } catch (error: any) {
-      const clientError = error?.message || 'An error occurred during verification.';
+    } catch (error: unknown) {
+      const clientError =
+        error instanceof Error
+          ? error.message
+          : 'An error occurred during verification.';
       logAuthError('VERIFY_EMAIL', `Exception: ${clientError}`);
       setErrorMessage(clientError);
     } finally {
@@ -218,13 +254,14 @@ export default function VerifyEmailScreen() {
     }
   };
 
-  // Resend OTP
   const handleResend = async () => {
     if (resendCooldown > 0 || isResending) return;
 
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail) {
-      setErrorMessage('Email not found. Please enter your original email address first.');
+      setErrorMessage(
+        'Email not found. Please enter your original email address first.',
+      );
       return;
     }
 
@@ -243,14 +280,19 @@ export default function VerifyEmailScreen() {
         setResendCooldown(RESEND_COOLDOWN_SECONDS);
         otpInputRef.current?.focus();
       } else {
-        const failureReason = result.message || 'Failed to resend code. Please try again.';
+        const failureReason =
+          result.message || 'Failed to resend code. Please try again.';
         setErrorMessage(failureReason);
         if (result.retryAfter) {
           setResendCooldown(result.retryAfter);
         }
       }
-    } catch (error: any) {
-      setErrorMessage(error?.message || 'Failed to resend verification code.');
+    } catch (error: unknown) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Failed to resend verification code.',
+      );
     } finally {
       setIsResending(false);
     }
@@ -268,10 +310,20 @@ export default function VerifyEmailScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
+    >
+      <AuroraBackground />
       <KeyboardAwareScrollView
         ref={scrollViewRef}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: spacing.xl,
+            paddingTop: spacing.sm,
+            paddingBottom: spacing.huge,
+          },
+        ]}
         enableOnAndroid={true}
         enableAutomaticScroll={true}
         extraScrollHeight={Platform.OS === 'ios' ? 40 : 120}
@@ -279,236 +331,416 @@ export default function VerifyEmailScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-            {/* Top Bar with Back Button */}
-            <View style={styles.topBar}>
-              <Pressable
-                onPress={() => router.back()}
-                style={styles.backButton}
-                hitSlop={12}
+        <View style={[styles.topBar, { paddingVertical: spacing.md }]}>
+          <IconButton
+            icon={<ArrowLeft size={20} color={colors.text.primary} />}
+            onPress={() => router.back()}
+          />
+          <Text style={[typography.h2, { color: colors.text.primary }]}>
+            {isOtpSent ? 'Verify Code' : 'Email Verification'}
+          </Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        {!isOtpSent ? (
+          <View style={styles.contentWrapper}>
+            <View style={[styles.header, { marginBottom: spacing.lg }]}>
+              <LinearGradient
+                colors={colors.accent.gradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[
+                  styles.iconCircle,
+                  shadows.glow,
+                  { borderRadius: radius.xl, marginBottom: spacing.md },
+                ]}
               >
-                <Ionicons name="arrow-back" size={24} color="#111B21" />
-              </Pressable>
-              <Text style={styles.topBarTitle}>
-                {isOtpSent ? 'Verify Code' : 'Email Verification'}
+                <Mail size={30} color={colors.text.onAccent} />
+              </LinearGradient>
+              <Text
+                style={[
+                  typography.h1,
+                  { color: colors.text.primary, marginBottom: spacing.xs },
+                ]}
+              >
+                Verify Your Email
               </Text>
-              <View style={{ width: 24 }} />
-            </View>
-
-            {/* STAGE 1: Email Entry (Visible before OTP is sent) */}
-            {!isOtpSent ? (
-              <View style={styles.contentWrapper}>
-                {/* Header */}
-                <View style={styles.header}>
-                  <View style={styles.iconCircle}>
-                    <Ionicons name="mail-unread" size={38} color="#008069" />
-                  </View>
-                  <Text style={styles.title}>Verify Your Email</Text>
-                  <Text style={styles.instruction}>
-                    Enter your original email address to receive your 6-digit OTP code
-                  </Text>
-                  {userId ? (
-                    <View style={styles.userBadge}>
-                      <Ionicons name="person-circle-outline" size={16} color="#008069" />
-                      <Text style={styles.userBadgeText}>Registering as @{userId}</Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                {/* Messages */}
-                {errorMessage ? (
-                  <View style={styles.errorBox}>
-                    <Ionicons name="alert-circle" size={20} color="#D32F2F" style={styles.msgIcon} />
-                    <Text style={styles.errorText}>{errorMessage}</Text>
-                  </View>
-                ) : null}
-
-                {/* Email Address Input */}
-                <Text style={styles.label}>Email Address</Text>
-                <View style={styles.inputContainer}>
-                  <Ionicons name="mail-outline" size={20} color="#667781" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="example@mail.com"
-                    placeholderTextColor="#8696A0"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={email}
-                    onChangeText={(text) => {
-                      setEmail(text);
-                      if (errorMessage) setErrorMessage('');
-                    }}
-                    onSubmitEditing={handleSendOtp}
-                    returnKeyType="done"
-                  />
-                </View>
-
-                {/* Send OTP Button */}
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.button,
-                    pressed && styles.buttonPressed,
-                    isSendingOtp && styles.buttonDisabled,
+              <Text
+                style={[
+                  typography.body,
+                  {
+                    color: colors.text.secondary,
+                    textAlign: 'center',
+                    paddingHorizontal: spacing.md,
+                  },
+                ]}
+              >
+                Enter your original email address to receive your 6-digit OTP code
+              </Text>
+              {userId ? (
+                <View
+                  style={[
+                    styles.userBadge,
+                    {
+                      backgroundColor: colors.accent.primarySoft,
+                      borderColor: colors.border.glow,
+                      borderRadius: radius.full,
+                      paddingVertical: spacing.xs,
+                      paddingHorizontal: spacing.md,
+                      marginTop: spacing.md,
+                      gap: spacing.xs,
+                    },
                   ]}
-                  onPress={handleSendOtp}
-                  disabled={isSendingOtp}
                 >
-                  {isSendingOtp ? (
-                    <View style={styles.loadingRow}>
-                      <ActivityIndicator color="#FFFFFF" size="small" />
-                      <Text style={styles.loadingText}>Sending OTP...</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.loadingRow}>
-                      <Ionicons name="paper-plane-outline" size={18} color="#FFFFFF" />
-                      <Text style={[styles.buttonText, { marginLeft: 8 }]}>Send OTP Code</Text>
-                    </View>
-                  )}
-                </Pressable>
-              </View>
-            ) : (
-              /* STAGE 2: OTP Verification (Clean, compact, and completely visible above keyboard) */
-              <View style={styles.contentWrapper}>
-                {/* Compact Header with Email Confirmation Pill */}
-                <View style={styles.compactHeader}>
-                  <View style={styles.smallIconCircle}>
-                    <Ionicons name="shield-checkmark" size={26} color="#008069" />
-                  </View>
-                  <Text style={styles.compactTitle}>Enter 6-Digit Code</Text>
-
-                  {/* Email Pill with Edit Button */}
-                  <View style={styles.emailPillContainer}>
-                    <Ionicons name="mail" size={15} color="#008069" style={{ marginRight: 6 }} />
-                    <Text style={styles.emailPillText} numberOfLines={1}>
-                      {email}
-                    </Text>
-                    <Pressable
-                      onPress={handleEditEmail}
-                      style={styles.editBtn}
-                      hitSlop={8}
-                    >
-                      <Text style={styles.editBtnText}>Edit</Text>
-                    </Pressable>
-                  </View>
-                </View>
-
-                {/* Messages */}
-                {errorMessage ? (
-                  <View style={styles.errorBox}>
-                    <Ionicons name="alert-circle" size={20} color="#D32F2F" style={styles.msgIcon} />
-                    <Text style={styles.errorText}>{errorMessage}</Text>
-                  </View>
-                ) : null}
-
-                {successMessage ? (
-                  <View style={styles.successBox}>
-                    <Ionicons name="checkmark-circle" size={20} color="#2E7D32" style={styles.msgIcon} />
-                    <Text style={styles.successText}>{successMessage}</Text>
-                  </View>
-                ) : null}
-
-                {/* OTP Boxes Wrapper with Direct Overlay Input */}
-                <View style={styles.otpBoxesWrapper}>
-                  {/* Visual 6 boxes */}
-                  <View style={styles.otpBoxesContainer} pointerEvents="none">
-                    {[0, 1, 2, 3, 4, 5].map((index) => {
-                      const char = otp[index] || '';
-                      const isFocused = otp.length === index;
-                      return (
-                        <View
-                          key={index}
-                          style={[
-                            styles.otpBox,
-                            isFocused && styles.otpBoxFocused,
-                            Boolean(char) && styles.otpBoxFilled,
-                          ]}
-                        >
-                          <Text style={styles.otpChar}>{char}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-
-                  {/* Real Number-Pad TextInput Overlaid Directly on the Boxes */}
-                  <TextInput
-                    ref={otpInputRef}
-                    style={styles.realOtpInputOverlay}
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    value={otp}
-                    onChangeText={(text) => {
-                      const numeric = text.replace(/[^0-9]/g, '');
-                      setOtp(numeric);
-                      if (errorMessage) setErrorMessage('');
-                      if (numeric.length === 6) {
-                        handleVerify(numeric);
-                      }
-                    }}
-                    caretHidden={true}
-                    autoFocus
-                  />
-                </View>
-
-                {/* Expiry Timer */}
-                <View style={styles.timerRow}>
-                  <Ionicons
-                    name="time-outline"
-                    size={16}
-                    color={expirySeconds > 30 ? '#667781' : '#D32F2F'}
-                  />
+                  <UserCircle2 size={15} color={colors.accent.secondary} />
                   <Text
                     style={[
-                      styles.timerText,
-                      expirySeconds <= 30 && styles.timerTextWarning,
+                      typography.caption,
+                      { color: colors.accent.secondary, fontWeight: '600' },
                     ]}
                   >
-                    Code expires in: {formatTime(expirySeconds)}
+                    Registering as @{userId}
                   </Text>
                 </View>
+              ) : null}
+            </View>
 
-                {/* Verify Button */}
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.button,
-                    pressed && styles.buttonPressed,
-                    (isVerifying || otp.length !== 6) && styles.buttonDisabled,
+            <GlassCard elevated padding={spacing.xl}>
+              {errorMessage ? (
+                <View
+                  style={[
+                    styles.feedbackBox,
+                    {
+                      backgroundColor: colors.status.errorSoft,
+                      borderLeftColor: colors.status.error,
+                      borderRadius: radius.md,
+                      padding: spacing.md,
+                      marginBottom: spacing.md,
+                      gap: spacing.sm,
+                    },
                   ]}
-                  onPress={() => handleVerify()}
-                  disabled={isVerifying || otp.length !== 6}
                 >
-                  {isVerifying ? (
-                    <View style={styles.loadingRow}>
-                      <ActivityIndicator color="#FFFFFF" size="small" />
-                      <Text style={styles.loadingText}>Verifying Code...</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.buttonText}>Verify & Complete Registration</Text>
-                  )}
-                </Pressable>
-
-                {/* Resend OTP Section */}
-                <View style={styles.resendSection}>
-                  <Text style={styles.resendPrompt}>{"Didn't receive the email? "}</Text>
-                  {resendCooldown > 0 ? (
-                    <Text style={styles.cooldownText}>
-                      Resend in {resendCooldown}s
-                    </Text>
-                  ) : (
-                    <Pressable
-                      onPress={handleResend}
-                      disabled={isResending}
-                      hitSlop={8}
-                    >
-                      {isResending ? (
-                        <ActivityIndicator size="small" color="#008069" />
-                      ) : (
-                        <Text style={styles.resendLink}>Resend Code</Text>
-                      )}
-                    </Pressable>
-                  )}
+                  <AlertCircle size={19} color={colors.status.error} />
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: colors.status.error, flex: 1 },
+                    ]}
+                  >
+                    {errorMessage}
+                  </Text>
                 </View>
+              ) : null}
+
+              <Text
+                style={[
+                  typography.caption,
+                  {
+                    color: colors.text.primary,
+                    fontWeight: '600',
+                    marginBottom: spacing.xs + 2,
+                  },
+                ]}
+              >
+                Email Address
+              </Text>
+              <View
+                style={[
+                  styles.inputContainer,
+                  {
+                    backgroundColor: colors.bg.secondary,
+                    borderColor: colors.border.subtle,
+                    borderRadius: radius.md,
+                    paddingHorizontal: spacing.md,
+                    gap: spacing.sm,
+                  },
+                ]}
+              >
+                <Mail size={18} color={colors.text.muted} />
+                <TextInput
+                  style={[
+                    typography.body,
+                    styles.input,
+                    { color: colors.text.primary },
+                  ]}
+                  placeholder="example@mail.com"
+                  placeholderTextColor={colors.text.muted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={email}
+                  onChangeText={(text) => {
+                    setEmail(text);
+                    if (errorMessage) setErrorMessage('');
+                  }}
+                  onSubmitEditing={handleSendOtp}
+                  returnKeyType="done"
+                />
               </View>
-            )}
+
+              <GradientButton
+                label="Send OTP Code"
+                loading={isSendingOtp}
+                loadingLabel="Sending OTP..."
+                icon={<Send size={17} color={colors.text.onAccent} />}
+                onPress={handleSendOtp}
+                style={{ marginTop: spacing.xl }}
+              />
+            </GlassCard>
+          </View>
+        ) : (
+          <View style={styles.contentWrapper}>
+            <View style={[styles.compactHeader, { marginBottom: spacing.md }]}>
+              <LinearGradient
+                colors={colors.accent.gradient}
+                style={[
+                  styles.smallIconCircle,
+                  shadows.glow,
+                  { borderRadius: radius.lg, marginBottom: spacing.sm },
+                ]}
+              >
+                <ShieldCheck size={24} color={colors.text.onAccent} />
+              </LinearGradient>
+              <Text
+                style={[
+                  typography.h2,
+                  { color: colors.text.primary, marginBottom: spacing.sm },
+                ]}
+              >
+                Enter 6-Digit Code
+              </Text>
+
+              <View
+                style={[
+                  styles.emailPillContainer,
+                  {
+                    backgroundColor: colors.bg.tertiary,
+                    borderColor: colors.border.subtle,
+                    borderRadius: radius.full,
+                    paddingVertical: spacing.xs + 2,
+                    paddingHorizontal: spacing.md,
+                    gap: spacing.sm,
+                  },
+                ]}
+              >
+                <Mail size={14} color={colors.accent.secondary} />
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: colors.text.primary, flexShrink: 1 },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {email}
+                </Text>
+                <Pressable
+                  onPress={handleEditEmail}
+                  style={[
+                    styles.editBtn,
+                    {
+                      backgroundColor: colors.accent.primary,
+                      borderRadius: radius.full,
+                      paddingVertical: 2,
+                      paddingHorizontal: spacing.sm,
+                    },
+                  ]}
+                  hitSlop={8}
+                >
+                  <Text
+                    style={[
+                      typography.micro,
+                      { color: colors.text.onAccent, fontWeight: '700' },
+                    ]}
+                  >
+                    Edit
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <GlassCard elevated padding={spacing.xl}>
+              {errorMessage ? (
+                <View
+                  style={[
+                    styles.feedbackBox,
+                    {
+                      backgroundColor: colors.status.errorSoft,
+                      borderLeftColor: colors.status.error,
+                      borderRadius: radius.md,
+                      padding: spacing.md,
+                      marginBottom: spacing.md,
+                      gap: spacing.sm,
+                    },
+                  ]}
+                >
+                  <AlertCircle size={19} color={colors.status.error} />
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: colors.status.error, flex: 1 },
+                    ]}
+                  >
+                    {errorMessage}
+                  </Text>
+                </View>
+              ) : null}
+
+              {successMessage ? (
+                <View
+                  style={[
+                    styles.feedbackBox,
+                    {
+                      backgroundColor: colors.status.successSoft,
+                      borderLeftColor: colors.status.success,
+                      borderRadius: radius.md,
+                      padding: spacing.md,
+                      marginBottom: spacing.md,
+                      gap: spacing.sm,
+                    },
+                  ]}
+                >
+                  <CheckCircle2 size={19} color={colors.status.success} />
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: colors.status.success, flex: 1 },
+                    ]}
+                  >
+                    {successMessage}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View
+                style={[styles.otpBoxesWrapper, { marginVertical: spacing.md }]}
+              >
+                <View style={styles.otpBoxesContainer} pointerEvents="none">
+                  {[0, 1, 2, 3, 4, 5].map((index) => {
+                    const char = otp[index] || '';
+                    const isFocused = otp.length === index;
+                    return (
+                      <View
+                        key={index}
+                        style={[
+                          styles.otpBox,
+                          {
+                            borderRadius: radius.md,
+                            backgroundColor: colors.bg.secondary,
+                            borderColor:
+                              isFocused || char
+                                ? colors.accent.primary
+                                : colors.border.subtle,
+                          },
+                          isFocused && shadows.glow,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            typography.h1,
+                            { color: colors.text.primary },
+                          ]}
+                        >
+                          {char}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  ref={otpInputRef}
+                  style={styles.realOtpInputOverlay}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  value={otp}
+                  onChangeText={(text) => {
+                    const numeric = text.replace(/[^0-9]/g, '');
+                    setOtp(numeric);
+                    if (errorMessage) setErrorMessage('');
+                    if (numeric.length === 6) {
+                      handleVerify(numeric);
+                    }
+                  }}
+                  caretHidden={true}
+                  autoFocus
+                />
+              </View>
+
+              <View style={[styles.timerRow, { gap: spacing.xs + 2 }]}>
+                <Clock
+                  size={15}
+                  color={
+                    expirySeconds > 30
+                      ? colors.text.secondary
+                      : colors.status.error
+                  }
+                />
+                <Text
+                  style={[
+                    typography.caption,
+                    {
+                      color:
+                        expirySeconds <= 30
+                          ? colors.status.error
+                          : colors.text.secondary,
+                    },
+                  ]}
+                >
+                  Code expires in: {formatTime(expirySeconds)}
+                </Text>
+              </View>
+
+              <GradientButton
+                label="Verify & Complete Registration"
+                loading={isVerifying}
+                loadingLabel="Verifying Code..."
+                disabled={isVerifying || otp.length !== 6}
+                onPress={() => handleVerify()}
+                style={{ marginTop: spacing.lg }}
+              />
+
+              <View style={[styles.resendSection, { marginTop: spacing.xl }]}>
+                <Text
+                  style={[typography.body, { color: colors.text.secondary }]}
+                >
+                  {"Didn't receive the email? "}
+                </Text>
+                {resendCooldown > 0 ? (
+                  <Text
+                    style={[
+                      typography.bodySemiBold,
+                      { color: colors.text.muted },
+                    ]}
+                  >
+                    Resend in {resendCooldown}s
+                  </Text>
+                ) : (
+                  <Pressable
+                    onPress={handleResend}
+                    disabled={isResending}
+                    hitSlop={8}
+                  >
+                    {isResending ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.accent.secondary}
+                      />
+                    ) : (
+                      <Text
+                        style={[
+                          typography.bodySemiBold,
+                          { color: colors.accent.secondary },
+                        ]}
+                      >
+                        Resend Code
+                      </Text>
+                    )}
+                  </Pressable>
+                )}
+              </View>
+            </GlassCard>
+          </View>
+        )}
       </KeyboardAwareScrollView>
     </SafeAreaView>
   );
@@ -517,28 +749,15 @@ export default function VerifyEmailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 8,
-    paddingBottom: 40,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
-    marginBottom: 4,
-  },
-  backButton: {
-    padding: 6,
-  },
-  topBarTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#111B21',
+    marginBottom: 8,
   },
   contentWrapper: {
     width: '100%',
@@ -547,193 +766,52 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    marginTop: 4,
-    marginBottom: 18,
+    marginTop: 8,
   },
   iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#E7F7F0',
+    width: 68,
+    height: 68,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#111B21',
-    marginBottom: 6,
-  },
-  instruction: {
-    fontSize: 14,
-    color: '#667781',
-    textAlign: 'center',
-    paddingHorizontal: 16,
   },
   userBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E7F7F0',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    marginTop: 10,
-  },
-  userBadgeText: {
-    color: '#008069',
-    fontSize: 12,
-    fontWeight: '600',
-    marginLeft: 4,
+    borderWidth: 1,
   },
   compactHeader: {
     alignItems: 'center',
     marginTop: 4,
-    marginBottom: 12,
   },
   smallIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#E7F7F0',
+    width: 52,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
-  },
-  compactTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111B21',
-    marginBottom: 8,
   },
   emailPillContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F0F2F5',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#E9EDEF',
     maxWidth: '92%',
   },
-  emailPillText: {
-    color: '#111B21',
-    fontSize: 13,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  editBtn: {
-    marginLeft: 8,
-    backgroundColor: '#008069',
-    paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 12,
-  },
-  editBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#111B21',
-    marginBottom: 6,
-    marginTop: 10,
-  },
+  editBtn: {},
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F0F2F5',
-    borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E9EDEF',
-    paddingHorizontal: 12,
-  },
-  inputIcon: {
-    marginRight: 8,
   },
   input: {
     flex: 1,
     paddingVertical: 12,
-    fontSize: 15,
-    color: '#111B21',
   },
-  button: {
-    backgroundColor: '#008069',
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 16,
-    shadowColor: '#008069',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  buttonPressed: {
-    opacity: 0.88,
-  },
-  buttonDisabled: {
-    backgroundColor: '#7EBCA8',
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  loadingRow: {
+  feedbackBox: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  loadingText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
-    marginLeft: 10,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFEBEE',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 12,
-    borderLeftWidth: 4,
-    borderLeftColor: '#D32F2F',
-  },
-  msgIcon: {
-    marginRight: 8,
-  },
-  errorText: {
-    flex: 1,
-    color: '#D32F2F',
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 18,
-  },
-  successBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#E8F5E9',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 12,
-    borderLeftWidth: 4,
-    borderLeftColor: '#2E7D32',
-  },
-  successText: {
-    flex: 1,
-    color: '#2E7D32',
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 18,
+    borderLeftWidth: 3,
   },
   otpBoxesWrapper: {
     position: 'relative',
-    marginVertical: 10,
     alignSelf: 'center',
     width: '100%',
   },
@@ -752,32 +830,11 @@ const styles = StyleSheet.create({
     color: 'transparent',
   },
   otpBox: {
-    width: 48,
+    width: 46,
     height: 56,
-    borderRadius: 10,
-    backgroundColor: '#F0F2F5',
     borderWidth: 1.5,
-    borderColor: '#E9EDEF',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  otpBoxFocused: {
-    borderColor: '#008069',
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#008069',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  otpBoxFilled: {
-    borderColor: '#008069',
-    backgroundColor: '#F8FFF9',
-  },
-  otpChar: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#111B21',
   },
   timerRow: {
     flexDirection: 'row',
@@ -785,34 +842,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: 8,
   },
-  timerText: {
-    fontSize: 13,
-    color: '#667781',
-    marginLeft: 6,
-    fontWeight: '500',
-  },
-  timerTextWarning: {
-    color: '#D32F2F',
-    fontWeight: '600',
-  },
   resendSection: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 16,
-  },
-  resendPrompt: {
-    fontSize: 14,
-    color: '#667781',
-  },
-  resendLink: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#008069',
-  },
-  cooldownText: {
-    fontSize: 14,
-    color: '#8696A0',
-    fontWeight: '500',
   },
 });
