@@ -61,15 +61,20 @@ export const Avatar: React.FC<AvatarProps> = ({
       return (
         <Image
           source={{ uri: resolvedAvatar }}
+          recyclingKey={resolvedAvatar}
           style={{
             width: tileSize,
             height: tileSize,
             borderRadius: tileRadius,
             backgroundColor: colors.bg.tertiary,
+            overflow: 'hidden',
           }}
           contentFit="cover"
           transition={150}
-          onError={() => setFailedUri(resolvedAvatar)}
+          onError={(e) => {
+            console.warn('[Avatar] Failed to load avatar image:', resolvedAvatar, e?.error);
+            setFailedUri(resolvedAvatar);
+          }}
         />
       );
     }

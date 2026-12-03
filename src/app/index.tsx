@@ -13,7 +13,7 @@ import {
 import { FlashList } from '@shopify/flash-list';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import {
   Archive,
   ArrowLeft,
@@ -39,6 +39,7 @@ import {
   onUserStatus,
   onUserTyping,
   onUserProfileUpdated,
+  onSocketConnect,
   onReceiveMessage,
   onMessageStatusUpdate,
 } from '@/services/socketService';
@@ -100,7 +101,7 @@ export default function ChatsScreen() {
   const fabPress = useAuroraPress(0.94, 0.9);
 
   // Function to load users and conversation summaries in parallel from backend APIs
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setErrorMessage('');
     logUserActivity(
       'SYSTEM',
@@ -151,7 +152,7 @@ export default function ChatsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [token, user]);
 
   // Fetch users when screen loads or token changes
   useEffect(() => {
@@ -162,8 +163,26 @@ export default function ChatsScreen() {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       loadData();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [loadData, token, user?.email]);
+
+  // Refresh contacts & avatars whenever returning to Chats tab or reconnecting socket
+  useFocusEffect(
+    useCallback(() => {
+      if (token) {
+        loadData();
+      }
+    }, [loadData, token]),
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    const unsubscribeConnect = onSocketConnect(() => {
+      loadData();
+    });
+    return () => {
+      unsubscribeConnect();
+    };
+  }, [loadData, token]);
 
   // Real-time listener for contact online / offline updates
   useEffect(() => {

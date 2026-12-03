@@ -40,6 +40,11 @@ export interface ChatMessage {
   isUploading?: boolean;
   uploadFailed?: boolean;
   senderId: string;
+  senderName?: string;
+  senderEmail?: string;
+  senderAvatar?: string | null;
+  senderAbout?: string;
+  senderHandle?: string;
   receiverId: string;
   recipientId?: string; // alias for backward compatibility
   status?: 'sent' | 'delivered' | 'seen';
@@ -72,6 +77,8 @@ export interface MessageStatusUpdate {
 
 export interface UserStatusData {
   userId: string;
+  fullName?: string;
+  name?: string;
   isOnline: boolean;
   lastSeen: string | null;
   avatarUrl?: string | null;

@@ -47,7 +47,7 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
@@ -219,20 +219,34 @@ export default function ChatScreen() {
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [isContactOnline, setIsContactOnline] = useState<boolean>(false);
   const [contactLastSeen, setContactLastSeen] = useState<string | null>(null);
-  const [contactAvatar, setContactAvatar] = useState<string | null>(
-    params.userAvatar || null,
-  );
-  const [contactAbout, setContactAbout] = useState<string>(
-    params.userAbout || '',
-  );
-  const [contactDisplayName, setContactDisplayName] = useState<string>(
-    params.userName || 'Chat',
-  );
-  const [contactHandle, setContactHandle] = useState<string>(
-    params.userHandle || '',
-  );
+  const [contactProfileOverride, setContactProfileOverride] = useState<{
+    forId: string;
+    avatarUrl?: string | null;
+    about?: string;
+    displayName?: string;
+    handle?: string;
+  } | null>(null);
   const [isContactTyping, setIsContactTyping] = useState<boolean>(false);
   const [isContactInfoVisible, setIsContactInfoVisible] = useState(false);
+
+  const activeProfile =
+    contactProfileOverride?.forId === (params.userId || '')
+      ? contactProfileOverride
+      : null;
+  const contactAvatar =
+    activeProfile?.avatarUrl !== undefined
+      ? activeProfile.avatarUrl
+      : params.userAvatar || null;
+  const contactAbout =
+    activeProfile?.about !== undefined
+      ? activeProfile.about
+      : params.userAbout || '';
+  const contactHandle =
+    activeProfile?.handle !== undefined
+      ? activeProfile.handle
+      : params.userHandle || '';
+  const contactDisplayName =
+    activeProfile?.displayName || params.userName || 'Chat';
 
   // Rich messaging UI states
   const [replyingTo, setReplyingTo] = useState<ReplyToMetadata | null>(null);
@@ -488,18 +502,13 @@ export default function ChatScreen() {
         if (res.success && res.data) {
           setIsContactOnline(Boolean(res.data.isOnline));
           setContactLastSeen(res.data.lastSeen);
-          if (res.data.avatarUrl !== undefined) {
-            setContactAvatar(res.data.avatarUrl);
-          }
-          if (res.data.about !== undefined) {
-            setContactAbout(res.data.about);
-          }
-          if (res.data.fullName || res.data.name) {
-            setContactDisplayName(res.data.fullName || res.data.name || contactName);
-          }
-          if (res.data.username) {
-            setContactHandle(res.data.username);
-          }
+          setContactProfileOverride({
+            forId: contactId,
+            avatarUrl: res.data.avatarUrl,
+            about: res.data.about,
+            displayName: res.data.fullName || res.data.name,
+            handle: res.data.username,
+          });
         }
       })
       .catch((err: unknown) => {
@@ -521,11 +530,32 @@ export default function ChatScreen() {
         );
         setIsContactOnline(Boolean(statusData.isOnline));
         setContactLastSeen(statusData.lastSeen ?? null);
-        if (statusData.avatarUrl !== undefined) {
-          setContactAvatar(statusData.avatarUrl);
-        }
-        if (statusData.about !== undefined) {
-          setContactAbout(statusData.about);
+        if (
+          statusData.avatarUrl !== undefined ||
+          statusData.about !== undefined ||
+          statusData.fullName ||
+          statusData.name
+        ) {
+          setContactProfileOverride((prev) => ({
+            forId: contactId,
+            avatarUrl:
+              statusData.avatarUrl !== undefined
+                ? statusData.avatarUrl
+                : prev?.forId === contactId
+                ? prev.avatarUrl
+                : undefined,
+            about:
+              statusData.about !== undefined
+                ? statusData.about
+                : prev?.forId === contactId
+                ? prev.about
+                : undefined,
+            displayName:
+              statusData.fullName ||
+              statusData.name ||
+              (prev?.forId === contactId ? prev.displayName : undefined),
+            handle: prev?.forId === contactId ? prev.handle : undefined,
+          }));
         }
       }
     });
@@ -533,9 +563,13 @@ export default function ChatScreen() {
     const unsubscribeProfile = onUserProfileUpdated((profile) => {
       if (!isMounted) return;
       if (profile.userId === contactId) {
-        setContactDisplayName(profile.fullName || profile.name || contactName);
-        setContactAvatar(profile.avatarUrl);
-        setContactAbout(profile.about);
+        setContactProfileOverride((prev) => ({
+          forId: contactId,
+          displayName: profile.fullName || profile.name,
+          avatarUrl: profile.avatarUrl,
+          about: profile.about,
+          handle: prev?.forId === contactId ? prev.handle : undefined,
+        }));
         setIsContactOnline(Boolean(profile.isOnline));
         setContactLastSeen(profile.lastSeen);
       }
@@ -554,6 +588,17 @@ export default function ChatScreen() {
       unsubscribeConnect();
     };
   }, [contactId, contactName, token]);
+
+  const setActiveChatUserId = useChatStore((state) => state.setActiveChatUserId);
+
+  useFocusEffect(
+    useCallback(() => {
+      setActiveChatUserId(contactId || null);
+      return () => {
+        setActiveChatUserId(null);
+      };
+    }, [contactId, setActiveChatUserId]),
+  );
 
   useEffect(() => {
     logUserActivity('NAV', `Opened Chat screen with "${contactName}"`, {

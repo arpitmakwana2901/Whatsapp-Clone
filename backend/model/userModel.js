@@ -57,6 +57,14 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    notificationsEnabled: {
+      type: Boolean,
+      default: true,
+    },
+    expoPushTokens: {
+      type: [String],
+      default: [],
+    },
   },
   {
     timestamps: true,

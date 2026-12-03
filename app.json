@@ -19,7 +19,8 @@
       },
       "softwareKeyboardLayoutMode": "resize",
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.WhatsAppClone"
+      "package": "com.anonymous.WhatsAppClone",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "server",
@@ -57,7 +58,13 @@
           "microphonePermission": false
         }
       ],
-      "expo-document-picker"
+      "expo-document-picker",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

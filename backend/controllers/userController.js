@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const UserModel = require("../model/userModel");
 const { formatAuthUser } = require("../utils/userFormatter");
+const { isValidExpoPushToken } = require("../services/pushService");
 
 const parseOptionalBoolean = (val) => {
   if (typeof val === "boolean") return val;
@@ -178,6 +179,11 @@ const updateProfile = async (req, res) => {
       user.showReadReceipts = nextShowReadReceipts;
     }
 
+    const nextNotificationsEnabled = parseOptionalBoolean(body.notificationsEnabled);
+    if (nextNotificationsEnabled !== undefined) {
+      user.notificationsEnabled = nextNotificationsEnabled;
+    }
+
     await user.save();
 
     const formattedUser = formatAuthUser(user);
@@ -222,8 +228,89 @@ const updateProfile = async (req, res) => {
   }
 };
 
+/**
+ * POST /user/push-token
+ * Register an Expo push token for the authenticated user.
+ */
+const registerPushToken = async (req, res) => {
+  try {
+    const currentUserId = req.user?.userId || req.user?.id;
+    if (!currentUserId || !mongoose.Types.ObjectId.isValid(currentUserId)) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized: Invalid user session",
+      });
+    }
+
+    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    if (!isValidExpoPushToken(token)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Expo push token format",
+      });
+    }
+
+    await UserModel.findByIdAndUpdate(currentUserId, {
+      $addToSet: { expoPushTokens: token },
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Push token registered successfully",
+    });
+  } catch (error) {
+    console.error("[BACKEND API] 🚨 Failed to register push token:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to register push token",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * DELETE /user/push-token
+ * Remove an Expo push token for the authenticated user (e.g. on logout).
+ */
+const removePushToken = async (req, res) => {
+  try {
+    const currentUserId = req.user?.userId || req.user?.id;
+    if (!currentUserId || !mongoose.Types.ObjectId.isValid(currentUserId)) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized: Invalid user session",
+      });
+    }
+
+    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    if (token) {
+      await UserModel.findByIdAndUpdate(currentUserId, {
+        $pull: { expoPushTokens: token },
+      });
+    } else {
+      await UserModel.findByIdAndUpdate(currentUserId, {
+        $set: { expoPushTokens: [] },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Push token removed successfully",
+    });
+  } catch (error) {
+    console.error("[BACKEND API] 🚨 Failed to remove push token:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to remove push token",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   getAllUsers,
   getUserStatus,
   updateProfile,
+  registerPushToken,
+  removePushToken,
 };

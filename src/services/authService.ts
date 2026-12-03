@@ -17,6 +17,7 @@ export interface AuthUser {
   about?: string;
   showLastSeen?: boolean;
   showReadReceipts?: boolean;
+  notificationsEnabled?: boolean;
 }
 
 export interface AuthResponse {

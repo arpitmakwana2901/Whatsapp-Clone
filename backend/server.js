@@ -16,6 +16,7 @@ const MessageModel = require("./model/messageModel");
 const UserModel = require("./model/userModel");
 const { formatMessagePayload } = require("./utils/messageFormatter");
 const { deleteMessageAction, reactMessageAction } = require("./services/messageActions");
+const { sendMessagePushNotification } = require("./services/pushService");
 
 const app = express();
 const server = http.createServer(app);
@@ -34,8 +35,10 @@ const isUserOnline = (userId) => {
 // Make isUserOnline accessible to Express routes and controllers
 app.set("isUserOnline", isUserOnline);
 
-// Socket.IO server with CORS enabled
+// Socket.IO server with CORS enabled and responsive ping timeouts for killed clients
 const io = new Server(server, {
+  pingInterval: 10000,
+  pingTimeout: 5000,
   cors: {
     origin: "*",
     methods: ["GET", "POST"],
@@ -221,6 +224,8 @@ io.on("connection", (socket) => {
       const online = showLastSeen ? isUserOnline(targetUserId) : false;
       socket.emit("user_status", {
         userId: targetUserId,
+        fullName: user.fullName || user.name,
+        name: user.fullName || user.name,
         isOnline: online,
         lastSeen: showLastSeen && user.lastSeen ? user.lastSeen.toISOString() : null,
         avatarUrl: user.avatarUrl || null,
@@ -322,17 +327,40 @@ io.on("connection", (socket) => {
       socket.emit("message_sent", messagePayload);
 
       // 4. Deliver ONLY to receiver's private room after successful save (also sync other sender devices)
+      let senderProfile = null;
       if (messagePayload.receiverId !== socket.userId) {
+        senderProfile = await UserModel.findById(
+          socket.userId,
+          "fullName userId email avatarUrl about"
+        ).lean();
+
+        if (senderProfile) {
+          messagePayload.senderName = senderProfile.fullName || "New Message";
+          messagePayload.senderEmail = senderProfile.email || "";
+          messagePayload.senderAvatar = senderProfile.avatarUrl || "";
+          messagePayload.senderAbout = senderProfile.about || "";
+          messagePayload.senderHandle = senderProfile.userId || "";
+        }
+
         io.to(messagePayload.receiverId).emit("receive_message", messagePayload);
       }
 
-      // Log delivery status
+      // Log delivery status & send push notification if receiver is offline/backgrounded
       const receiverRoom = io.sockets.adapter.rooms.get(messagePayload.receiverId);
       const activeCount = receiverRoom ? receiverRoom.size : 0;
       if (activeCount > 0) {
         console.log(`[SOCKET] ✉️ Delivered to room "${messagePayload.receiverId}" (${activeCount} active socket(s))`);
       } else {
         console.log(`[SOCKET] ℹ️ Receiver "${messagePayload.receiverId}" is offline; message saved safely in MongoDB as "sent"`);
+        if (messagePayload.receiverId !== socket.userId) {
+          sendMessagePushNotification({
+            senderId: socket.userId,
+            receiverId: messagePayload.receiverId,
+            messagePayload,
+            savedMessage,
+            sender: senderProfile,
+          }).catch(() => {});
+        }
       }
     } catch (dbError) {
       // 5. Handle database errors properly: do NOT deliver message if MongoDB saving fails

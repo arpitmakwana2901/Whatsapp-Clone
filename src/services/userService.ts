@@ -52,6 +52,7 @@ export interface UpdateProfilePayload {
   };
   showLastSeen?: boolean;
   showReadReceipts?: boolean;
+  notificationsEnabled?: boolean;
 }
 
 export interface UpdateProfileResponse {
@@ -170,6 +171,9 @@ export const updateUserProfile = async (
     if (resolvedAvatarUrl !== undefined) body.avatarUrl = resolvedAvatarUrl;
     if (payload.showLastSeen !== undefined) body.showLastSeen = payload.showLastSeen;
     if (payload.showReadReceipts !== undefined) body.showReadReceipts = payload.showReadReceipts;
+    if (payload.notificationsEnabled !== undefined) {
+      body.notificationsEnabled = payload.notificationsEnabled;
+    }
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -193,5 +197,59 @@ export const updateUserProfile = async (
       success: false,
       message,
     };
+  }
+};
+
+// Register Expo push token with the backend for the authenticated user
+export const registerPushToken = async (
+  pushToken: string,
+  authToken?: string | null
+): Promise<{ success: boolean; message?: string }> => {
+  if (!authToken || !pushToken) {
+    return { success: false, message: 'Missing auth or push token' };
+  }
+
+  const endpoint = `${API_BASE_URL}/user/push-token`;
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ token: pushToken }),
+    });
+    return await response.json();
+  } catch (error: any) {
+    const message = error?.message || 'Failed to register push token';
+    logUserActivity('ERROR', `Push token registration failed: ${message}`);
+    return { success: false, message };
+  }
+};
+
+// Remove Expo push token from the backend (e.g. on logout)
+export const removePushToken = async (
+  pushToken?: string | null,
+  authToken?: string | null
+): Promise<{ success: boolean; message?: string }> => {
+  if (!authToken) {
+    return { success: false, message: 'Missing auth token' };
+  }
+
+  const endpoint = `${API_BASE_URL}/user/push-token`;
+  try {
+    const response = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(pushToken ? { token: pushToken } : {}),
+    });
+    return await response.json();
+  } catch (error: any) {
+    const message = error?.message || 'Failed to remove push token';
+    logUserActivity('ERROR', `Push token removal failed: ${message}`);
+    return { success: false, message };
   }
 };

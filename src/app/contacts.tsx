@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -8,13 +8,13 @@ import {
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { MessageCircle, Users } from 'lucide-react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { useAuth } from '@/context/AuthContext';
 import { fetchAllUsers, UserItem } from '@/services/userService';
-import { onUserProfileUpdated, onUserStatus } from '@/services/socketService';
+import { onSocketConnect, onUserProfileUpdated, onUserStatus } from '@/services/socketService';
 import { useAuroraTheme } from '@/theme';
 import { AuroraBackground } from '@/components/ui/AuroraBackground';
 import { Avatar } from '@/components/ui/Avatar';
@@ -35,7 +35,7 @@ export default function ContactsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const loadContacts = async () => {
+  const loadContacts = useCallback(async () => {
     setErrorMessage('');
     try {
       const response = await fetchAllUsers(token);
@@ -57,7 +57,7 @@ export default function ContactsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [token, user]);
 
   useEffect(() => {
     if (token) {
@@ -65,8 +65,25 @@ export default function ContactsScreen() {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       loadContacts();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [loadContacts, token]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (token) {
+        loadContacts();
+      }
+    }, [loadContacts, token]),
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    const unsubscribeConnect = onSocketConnect(() => {
+      loadContacts();
+    });
+    return () => {
+      unsubscribeConnect();
+    };
+  }, [loadContacts, token]);
 
   useEffect(() => {
     if (!token) return;

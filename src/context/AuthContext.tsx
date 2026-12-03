@@ -10,6 +10,12 @@ import {
   disconnectSocket,
   resetSocket,
 } from '@/services/socketService';
+import {
+  getCachedPushToken,
+  registerForPushNotificationsAsync,
+} from '@/services/notificationService';
+import { registerPushToken, removePushToken } from '@/services/userService';
+import { useUserStore } from '@/store/useUserStore';
 import { logUserActivity } from '@/utils/activityLogger';
 
 export interface User {
@@ -24,6 +30,7 @@ export interface User {
   about?: string;
   showLastSeen?: boolean;
   showReadReceipts?: boolean;
+  notificationsEnabled?: boolean;
 }
 
 interface AuthContextType {
@@ -49,6 +56,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
+  const syncPushTokenWithBackend = async (authToken: string) => {
+    try {
+      const expoPushToken = await registerForPushNotificationsAsync();
+      if (!expoPushToken) return;
+
+      const res = await registerPushToken(expoPushToken, authToken);
+      if (!res.success) {
+        console.warn('[NOTIFICATIONS] Backend push token registration failed:', res.message);
+        logUserActivity('ERROR', 'Backend push token registration failed', {
+          message: res.message,
+        });
+      }
+    } catch (error: any) {
+      console.warn('[NOTIFICATIONS] Push token sync error:', error?.message || error);
+      logUserActivity('ERROR', 'Push token sync error', {
+        error: error?.message || String(error),
+      });
+    }
+  };
+
   // Check if user is already logged in on app startup
   useEffect(() => {
     const checkAuthStatus = async () => {
@@ -63,13 +90,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
           setToken(savedToken);
           setUser(savedUser);
+          if (savedUser.notificationsEnabled !== undefined) {
+            useUserStore.getState().setNotificationsEnabled(savedUser.notificationsEnabled);
+          }
           connectSocket(savedToken);
+          syncPushTokenWithBackend(savedToken).catch(() => {});
 
           // Refresh profile fields (avatarUrl, about, privacy) silently from backend
           fetchCurrentUser(savedToken)
             .then(async (res) => {
               if (res.success && res.user) {
                 setUser(res.user);
+                if (res.user.notificationsEnabled !== undefined) {
+                  useUserStore.getState().setNotificationsEnabled(res.user.notificationsEnabled);
+                }
                 await saveUser(res.user);
               }
             })
@@ -100,6 +134,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (token) {
           logUserActivity('SOCKET', 'App returned to foreground; verifying and connecting socket');
           connectSocket(token);
+          if (!getCachedPushToken()) {
+            syncPushTokenWithBackend(token).catch(() => {});
+          }
         }
       } else if (nextAppState === 'background') {
         if (token) {
@@ -123,12 +160,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
     setToken(newToken);
     setUser(userData);
+    if (userData.notificationsEnabled !== undefined) {
+      useUserStore.getState().setNotificationsEnabled(userData.notificationsEnabled);
+    }
 
     await saveToken(newToken);
     await saveUser(userData);
 
     logUserActivity('SOCKET', 'Connecting socket for authenticated user');
     connectSocket(newToken);
+    syncPushTokenWithBackend(newToken).catch(() => {});
   };
 
   // Clear auth state upon logout
@@ -136,6 +177,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     logUserActivity('AUTH', `User logged out; terminating socket and clearing storage`, {
       email: user?.email,
     });
+    if (token) {
+      await removePushToken(getCachedPushToken(), token).catch(() => {});
+    }
     resetSocket();
 
     setToken(null);

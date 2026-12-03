@@ -16,6 +16,7 @@ const formatAuthUser = (user) => {
     about: user.about || "Hey there! I am using TAVRA.",
     showLastSeen: user.showLastSeen !== false,
     showReadReceipts: user.showReadReceipts !== false,
+    notificationsEnabled: user.notificationsEnabled !== false,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };

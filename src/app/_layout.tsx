@@ -2,6 +2,7 @@
 // Root Layout for TAVRA with Authentication Guard & Aurora Theme
 
 import React, { useEffect } from 'react';
+import { AppState } from 'react-native';
 import {
   DarkTheme,
   DefaultTheme,
@@ -9,6 +10,7 @@ import {
   Slot,
   ThemeProvider,
   usePathname,
+  useRouter,
 } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -25,6 +27,12 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
 import { GlobalToast } from '@/components/ui/GlobalToast';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import {
+  presentForegroundMessageNotification,
+  subscribeToNotificationResponses,
+} from '@/services/notificationService';
+import { onReceiveMessage } from '@/services/socketService';
+import { useChatStore } from '@/store/useChatStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { DarkAuroraColors, LightAuroraColors } from '@/theme';
 import { logUserActivity } from '@/utils/activityLogger';
@@ -36,6 +44,50 @@ const AUTH_ROUTES = ['/login', '/register', '/verify-email'];
 function RootNavigation() {
   const { token, isLoading, user } = useAuth();
   const pathname = usePathname();
+  const router = useRouter();
+
+  // Route to the sender's chat screen when the user taps a push notification
+  useEffect(() => {
+    if (isLoading || !token) return;
+
+    const unsubscribe = subscribeToNotificationResponses((chatParams) => {
+      router.push({
+        pathname: '/chat' as any,
+        params: {
+          userId: chatParams.userId,
+          userName: chatParams.userName,
+          userEmail: chatParams.userEmail,
+          userAvatar: chatParams.userAvatar,
+          userAbout: chatParams.userAbout,
+          userHandle: chatParams.userHandle,
+        },
+      });
+    });
+
+    return unsubscribe;
+  }, [isLoading, token, router]);
+
+  // Show a local foreground notification when a message arrives for a chat not currently open
+  useEffect(() => {
+    if (isLoading || !token) return;
+
+    const currentUserId = user?.id || user?._id || '';
+    const unsubscribe = onReceiveMessage((message) => {
+      if (!message.senderId || message.senderId === currentUserId) {
+        return;
+      }
+
+      const activeChatUserId = useChatStore.getState().activeChatUserId;
+      const isAppActive = AppState.currentState === 'active';
+      if (isAppActive && activeChatUserId === message.senderId) {
+        return;
+      }
+
+      presentForegroundMessageNotification(message).catch(() => {});
+    });
+
+    return unsubscribe;
+  }, [isLoading, token, user?.id, user?._id]);
 
   // Log all navigation changes so every screen transition is captured
   useEffect(() => {

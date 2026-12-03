@@ -16,6 +16,7 @@ interface UserPrefsState {
     phoneDisplay?: string;
   }) => void;
   toggleNotifications: () => void;
+  setNotificationsEnabled: (enabled: boolean) => void;
   toggleReadReceipts: () => void;
   toggleOnlineStatus: () => void;
   toggleHaptics: () => void;
@@ -45,6 +46,8 @@ export const useUserStore = create<UserPrefsState>()(
         })),
       toggleNotifications: () =>
         set((state) => ({ notificationsEnabled: !state.notificationsEnabled })),
+      setNotificationsEnabled: (enabled) =>
+        set({ notificationsEnabled: enabled }),
       toggleReadReceipts: () =>
         set((state) => ({ readReceiptsEnabled: !state.readReceiptsEnabled })),
       toggleOnlineStatus: () =>

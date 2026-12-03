@@ -193,7 +193,7 @@ export default function SettingsScreen() {
     readReceiptsEnabled,
     showOnlineStatus,
     updateProfile,
-    toggleNotifications,
+    setNotificationsEnabled,
     toggleReadReceipts,
     toggleOnlineStatus,
   } = useUserStore();
@@ -224,6 +224,10 @@ export default function SettingsScreen() {
     user?.showReadReceipts !== undefined
       ? user.showReadReceipts
       : readReceiptsEnabled;
+  const activeNotificationsEnabled =
+    user?.notificationsEnabled !== undefined
+      ? user.notificationsEnabled
+      : notificationsEnabled;
 
   const [draftName, setDraftName] = useState(activeName);
   const [draftBio, setDraftBio] = useState(activeAbout);
@@ -432,6 +436,22 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleToggleNotifications = async () => {
+    const nextVal = !activeNotificationsEnabled;
+    setNotificationsEnabled(nextVal);
+    await updateUserInSession({ notificationsEnabled: nextVal });
+    const res = await updateUserProfile({ notificationsEnabled: nextVal }, token);
+    if (res.success && res.user) {
+      await updateUserInSession(res.user);
+    } else {
+      showToast({
+        title: 'Notification setting failed',
+        subtitle: res.message,
+        variant: 'error',
+      });
+    }
+  };
+
   const logoutPress = useAuroraPress(0.97, 0.88);
 
   const handleLogout = async () => {
@@ -606,13 +626,13 @@ export default function SettingsScreen() {
               icon={<Bell size={18} color={colors.accent.primary} />}
               label="Notifications"
               subtitle={
-                notificationsEnabled ? 'Alerts & haptics on' : 'Muted'
+                activeNotificationsEnabled ? 'Alerts & haptics on' : 'Muted'
               }
-              onPress={toggleNotifications}
+              onPress={handleToggleNotifications}
               rightElement={
                 <AuroraSwitch
-                  value={notificationsEnabled}
-                  onToggle={toggleNotifications}
+                  value={activeNotificationsEnabled}
+                  onToggle={handleToggleNotifications}
                 />
               }
             />

@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { ChatFilter } from '@/types/chat';
 
 interface ChatUIState {
+  activeChatUserId: string | null;
   activeFilter: ChatFilter;
   searchQuery: string;
   pinnedIds: string[];
@@ -11,6 +12,7 @@ interface ChatUIState {
   mutedIds: string[];
   favoriteIds: string[];
   hiddenIds: string[];
+  setActiveChatUserId: (chatId: string | null) => void;
   setActiveFilter: (filter: ChatFilter) => void;
   setSearchQuery: (query: string) => void;
   togglePin: (chatId: string) => void;
@@ -28,6 +30,7 @@ const toggleInList = (list: string[], id: string): string[] =>
 export const useChatStore = create<ChatUIState>()(
   persist(
     (set) => ({
+      activeChatUserId: null,
       activeFilter: 'Chats',
       searchQuery: '',
       pinnedIds: [],
@@ -35,6 +38,7 @@ export const useChatStore = create<ChatUIState>()(
       mutedIds: [],
       favoriteIds: [],
       hiddenIds: [],
+      setActiveChatUserId: (activeChatUserId) => set({ activeChatUserId }),
       setActiveFilter: (activeFilter) => set({ activeFilter }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
       togglePin: (chatId) =>

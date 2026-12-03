@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "925585533591",
+    "project_id": "whatsapp-notification-2ce59",
+    "storage_bucket": "whatsapp-notification-2ce59.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:925585533591:android:5afdec0cda53fc3cc117d2",
+        "android_client_info": {
+          "package_name": "com.anonymous.WhatsAppClone"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRqBLosAUFwNCeTScIUpPcBkwAIEDnv08"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
