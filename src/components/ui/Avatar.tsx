@@ -46,7 +46,14 @@ export const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const { colors, typography } = useAuroraTheme();
   const [failedUri, setFailedUri] = useState<string | null>(null);
+  const [prevAvatar, setPrevAvatar] = useState<string | null>(null);
   const resolvedAvatar = resolveMediaUrl(avatarUrl);
+  if (resolvedAvatar !== prevAvatar) {
+    setPrevAvatar(resolvedAvatar);
+    if (failedUri !== null) {
+      setFailedUri(null);
+    }
+  }
   const showImage = Boolean(resolvedAvatar && failedUri !== resolvedAvatar);
 
   const initials = getInitials(name);
@@ -61,7 +68,7 @@ export const Avatar: React.FC<AvatarProps> = ({
       return (
         <Image
           source={{ uri: resolvedAvatar }}
-          recyclingKey={resolvedAvatar}
+          recyclingKey={resolvedAvatar.startsWith('data:') ? undefined : resolvedAvatar}
           style={{
             width: tileSize,
             height: tileSize,

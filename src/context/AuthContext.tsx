@@ -1,7 +1,7 @@
 // src/context/AuthContext.tsx
 // React Context to manage authentication state across the app with activity logging
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { fetchCurrentUser } from '@/services/authService';
 import { getToken, getUser, removeToken, saveToken, saveUser } from '@/services/storage';
@@ -40,6 +40,7 @@ interface AuthContextType {
   login: (token: string, userData: User) => Promise<void>;
   logout: () => Promise<void>;
   updateUserInSession: (partial: Partial<User>) => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -49,6 +50,7 @@ const AuthContext = createContext<AuthContextType>({
   login: async () => {},
   logout: async () => {},
   updateUserInSession: async () => {},
+  refreshUser: async () => {},
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -199,9 +201,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  // Fetch latest authenticated user profile (e.g. avatarUrl, about, privacy) from backend
+  const refreshUser = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetchCurrentUser(token);
+      if (res.success && res.user) {
+        setUser(res.user);
+        if (res.user.notificationsEnabled !== undefined) {
+          useUserStore.getState().setNotificationsEnabled(res.user.notificationsEnabled);
+        }
+        await saveUser(res.user);
+      }
+    } catch {
+      // Ignore silent background refresh errors
+    }
+  }, [token]);
+
   return (
     <AuthContext.Provider
-      value={{ user, token, isLoading, login, logout, updateUserInSession }}
+      value={{ user, token, isLoading, login, logout, updateUserInSession, refreshUser }}
     >
       {children}
     </AuthContext.Provider>

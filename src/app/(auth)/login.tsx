@@ -95,6 +95,7 @@ export default function LoginScreen() {
         );
 
         await login(result.token, {
+          ...result.user,
           id: result.user.id || result.user._id,
           fullName: result.user.fullName || result.user.name || 'User',
           name: result.user.fullName || result.user.name || 'User',

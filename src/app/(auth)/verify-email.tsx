@@ -225,6 +225,7 @@ export default function VerifyEmailScreen() {
         setSuccessMessage('Email verified successfully! Welcome to TAVRA.');
 
         await login(result.token, {
+          ...result.user,
           id: result.user.id || result.user._id,
           fullName: result.user.fullName || result.user.name || fullName,
           name: result.user.fullName || result.user.name || fullName,

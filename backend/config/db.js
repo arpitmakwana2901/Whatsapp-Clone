@@ -1,5 +1,9 @@
 const mongoose = require("mongoose");
-require("dotenv").config();
+const path = require("path");
+
+if (!process.env.MONGO_URI) {
+  require("dotenv").config({ path: path.join(__dirname, "../.env") });
+}
 
 const connection = async () => {
   const mongoUri = process.env.MONGO_URI;

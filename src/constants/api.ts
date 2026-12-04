@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 // NOTE: When running on a physical mobile phone with Expo Go,
 // 'localhost' refers to the phone itself, NOT your computer.
 // We use your computer's local Wi-Fi IP so physical devices on the same Wi-Fi can connect.
-const YOUR_COMPUTER_IP = '192.168.1.6';
+const YOUR_COMPUTER_IP = '192.168.1.19';
 const PORT = '3690';
 
 export const API_BASE_URL = Platform.select({

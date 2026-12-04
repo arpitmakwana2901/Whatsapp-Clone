@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -182,7 +182,7 @@ interface PickedAvatar {
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { user, token, logout, updateUserInSession } = useAuth();
+  const { user, token, logout, updateUserInSession, refreshUser } = useAuth();
   const { mode, toggleTheme } = useThemeStore();
   const showToast = useToastStore((s) => s.showToast);
   const {
@@ -238,6 +238,14 @@ export default function SettingsScreen() {
   useEffect(() => {
     logUserActivity('NAV', 'User opened Settings tab');
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (token) {
+        refreshUser();
+      }
+    }, [refreshUser, token]),
+  );
 
   const openEditProfile = () => {
     setDraftName(activeName);
@@ -314,6 +322,7 @@ export default function SettingsScreen() {
   const handleQuickAvatarAction = async (
     action: 'camera' | 'gallery' | 'remove',
   ) => {
+    const wasSheetOpen = photoSheetVisible;
     setPhotoSheetVisible(false);
     if (action === 'remove') {
       setIsUploadingPhoto(true);
@@ -330,6 +339,11 @@ export default function SettingsScreen() {
         });
       }
       return;
+    }
+
+    if (wasSheetOpen) {
+      // Allow the photo action sheet Modal to finish dismissing before launching the native picker
+      await new Promise((resolve) => setTimeout(resolve, 180));
     }
 
     const picked = await pickAvatarAsset(action);

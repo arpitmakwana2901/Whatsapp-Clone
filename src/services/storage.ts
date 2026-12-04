@@ -2,6 +2,7 @@
 // Helper functions to safely store and retrieve JWT tokens and user data.
 // Uses expo-secure-store on Native (iOS/Android) and localStorage on Web.
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
@@ -42,36 +43,45 @@ export const removeToken = async (): Promise<void> => {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
     } else {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
-      await SecureStore.deleteItemAsync(USER_KEY);
+      await Promise.allSettled([
+        SecureStore.deleteItemAsync(TOKEN_KEY),
+        SecureStore.deleteItemAsync(USER_KEY),
+        AsyncStorage.removeItem(USER_KEY),
+      ]);
     }
   } catch (error) {
     console.error('Error clearing auth storage:', error);
   }
 };
 
-// Save logged-in user profile info (name, email)
+// Save logged-in user profile info in AsyncStorage on native to avoid SecureStore's 2KB limit
 export const saveUser = async (user: any): Promise<void> => {
   try {
     const jsonValue = JSON.stringify(user);
     if (Platform.OS === 'web') {
       localStorage.setItem(USER_KEY, jsonValue);
     } else {
-      await SecureStore.setItemAsync(USER_KEY, jsonValue);
+      await AsyncStorage.setItem(USER_KEY, jsonValue);
     }
   } catch (error) {
     console.error('Error saving user data:', error);
   }
 };
 
-// Get logged-in user profile info
+// Get logged-in user profile info (with fallback migration from SecureStore)
 export const getUser = async (): Promise<any | null> => {
   try {
     let jsonValue: string | null = null;
     if (Platform.OS === 'web') {
       jsonValue = localStorage.getItem(USER_KEY);
     } else {
-      jsonValue = await SecureStore.getItemAsync(USER_KEY);
+      jsonValue = await AsyncStorage.getItem(USER_KEY);
+      if (!jsonValue) {
+        jsonValue = await SecureStore.getItemAsync(USER_KEY);
+        if (jsonValue) {
+          await AsyncStorage.setItem(USER_KEY, jsonValue).catch(() => {});
+        }
+      }
     }
     return jsonValue ? JSON.parse(jsonValue) : null;
   } catch (error) {

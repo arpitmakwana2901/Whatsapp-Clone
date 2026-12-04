@@ -84,7 +84,12 @@ export default function StatusScreen() {
           <GlassCard elevated padding={spacing.md}>
             <View style={[styles.storyRow, { gap: spacing.md }]}>
               <View style={{ position: 'relative' }}>
-                <Avatar name={myName} size={56} hasUnreadRing />
+                <Avatar
+                  name={myName}
+                  avatarUrl={user?.avatarUrl}
+                  size={56}
+                  hasUnreadRing
+                />
                 <LinearGradient
                   colors={colors.accent.gradient}
                   style={[
