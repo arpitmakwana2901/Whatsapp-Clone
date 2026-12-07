@@ -3,6 +3,13 @@
 
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '@/constants/api';
+import {
+  CallPeerSummary,
+  CallStatus,
+  CallType,
+  LiveKitConnectionInfo,
+} from '@/services/callService';
+import { StatusItem, StatusViewerItem } from '@/services/statusService';
 import { getToken } from '@/services/storage';
 import { logUserActivity } from '@/utils/activityLogger';
 
@@ -99,6 +106,74 @@ export interface UserProfileUpdatedEvent {
 export interface TypingData {
   senderId: string;
   isTyping: boolean;
+}
+
+export interface CallOutgoingEvent {
+  callId: string;
+  roomName: string;
+  callType: CallType;
+  status: CallStatus;
+  initiatedAt: string;
+  livekit: LiveKitConnectionInfo;
+  peer: CallPeerSummary;
+}
+
+export interface CallIncomingEvent {
+  callId: string;
+  roomName: string;
+  callType: CallType;
+  status: CallStatus;
+  initiatedAt: string;
+  caller: CallPeerSummary;
+}
+
+export interface CallAcceptedEvent {
+  callId: string;
+  roomName: string;
+  callType: CallType;
+  status: CallStatus;
+  answeredAt: string;
+  acceptedBy: string;
+  livekit?: LiveKitConnectionInfo;
+}
+
+export interface CallFinishedEvent {
+  callId: string;
+  roomName: string;
+  callType: CallType;
+  status: CallStatus;
+  durationSec?: number;
+  endedBy?: string;
+  rejectedBy?: string;
+  endedAt?: string;
+}
+
+export interface CallBusyEvent {
+  callId?: string;
+  receiverId: string;
+  callType: CallType;
+  message: string;
+}
+
+export interface CallErrorEvent {
+  message: string;
+  reason?: string;
+  callId?: string;
+}
+
+export interface CallActionAck {
+  success: boolean;
+  message?: string;
+  reason?: string;
+  call?: {
+    id: string;
+    roomName: string;
+    callType: CallType;
+    status: CallStatus;
+    initiatedAt: string;
+    peer: CallPeerSummary;
+  };
+  livekit?: LiveKitConnectionInfo;
 }
 
 let socket: Socket | null = null;
@@ -398,6 +473,108 @@ export const onUserTyping = (
     activeSocket.off('user_typing', handleTyping);
   };
 };
+
+// -------------------------------------------------------------
+// Voice & Video Call Signaling (Socket.IO)
+// -------------------------------------------------------------
+const subscribeSocketEvent = <T>(
+  eventName: string,
+  callback: (payload: T) => void,
+): (() => void) => {
+  const activeSocket = connectSocket();
+  const handler = (payload: T) => {
+    callback(payload);
+  };
+  activeSocket.on(eventName, handler);
+  return () => {
+    activeSocket.off(eventName, handler);
+  };
+};
+
+export const emitInitiateCall = (
+  receiverId: string,
+  callType: CallType,
+  ack?: (response: CallActionAck) => void,
+): void => {
+  const activeSocket = connectSocket();
+  logUserActivity('SOCKET', `Emitting "call:initiate" (${callType}) to ${receiverId}`, {
+    socketConnected: activeSocket.connected,
+    socketId: activeSocket.id || null,
+  });
+  activeSocket.emit('call:initiate', { receiverId, callType }, ack);
+};
+
+export const emitAcceptCall = (
+  callId: string,
+  ack?: (response: CallActionAck) => void,
+): void => {
+  const activeSocket = connectSocket();
+  logUserActivity('SOCKET', `Emitting "call:accept" for call ${callId}`);
+  activeSocket.emit('call:accept', { callId }, ack);
+};
+
+export const emitRejectCall = (
+  callId: string,
+  ack?: (response: CallActionAck) => void,
+): void => {
+  const activeSocket = connectSocket();
+  logUserActivity('SOCKET', `Emitting "call:reject" for call ${callId}`);
+  activeSocket.emit('call:reject', { callId }, ack);
+};
+
+export const emitEndCall = (
+  callId: string,
+  ack?: (response: CallActionAck) => void,
+): void => {
+  const activeSocket = connectSocket();
+  logUserActivity('SOCKET', `Emitting "call:end" for call ${callId}`);
+  activeSocket.emit('call:end', { callId }, ack);
+};
+
+export const onCallOutgoing = (cb: (event: CallOutgoingEvent) => void) =>
+  subscribeSocketEvent<CallOutgoingEvent>('call:outgoing', cb);
+
+export const onCallIncoming = (cb: (event: CallIncomingEvent) => void) =>
+  subscribeSocketEvent<CallIncomingEvent>('call:incoming', cb);
+
+export const onCallAccepted = (cb: (event: CallAcceptedEvent) => void) =>
+  subscribeSocketEvent<CallAcceptedEvent>('call:accepted', cb);
+
+export const onCallRejected = (cb: (event: CallFinishedEvent) => void) =>
+  subscribeSocketEvent<CallFinishedEvent>('call:rejected', cb);
+
+export const onCallEnded = (cb: (event: CallFinishedEvent) => void) =>
+  subscribeSocketEvent<CallFinishedEvent>('call:ended', cb);
+
+export const onCallMissed = (cb: (event: CallFinishedEvent) => void) =>
+  subscribeSocketEvent<CallFinishedEvent>('call:missed', cb);
+
+export const onCallBusy = (cb: (event: CallBusyEvent) => void) =>
+  subscribeSocketEvent<CallBusyEvent>('call:busy', cb);
+
+export const onCallError = (cb: (event: CallErrorEvent) => void) =>
+  subscribeSocketEvent<CallErrorEvent>('call:error', cb);
+
+export interface StatusDeletedEvent {
+  statusId: string;
+  userId: string;
+}
+
+export interface StatusViewedEvent {
+  statusId: string;
+  ownerId: string;
+  viewsCount: number;
+  viewer: StatusViewerItem;
+}
+
+export const onStatusCreated = (cb: (status: StatusItem) => void) =>
+  subscribeSocketEvent<StatusItem>('status:created', cb);
+
+export const onStatusDeleted = (cb: (event: StatusDeletedEvent) => void) =>
+  subscribeSocketEvent<StatusDeletedEvent>('status:deleted', cb);
+
+export const onStatusViewed = (cb: (event: StatusViewedEvent) => void) =>
+  subscribeSocketEvent<StatusViewedEvent>('status:viewed', cb);
 
 // Disconnect socket temporarily (e.g. app goes into background)
 // Preserves the socket instance and listeners so they resume automatically on reconnect

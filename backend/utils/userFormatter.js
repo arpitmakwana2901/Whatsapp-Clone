@@ -11,6 +11,7 @@ const formatAuthUser = (user) => {
     name: fullName,
     userId: user.userId,
     email: user.email,
+    mobileNumber: user.mobileNumber || null,
     isEmailVerified: Boolean(user.isEmailVerified),
     avatarUrl: user.avatarUrl || null,
     about: user.about || "Hey there! I am using TAVRA.",

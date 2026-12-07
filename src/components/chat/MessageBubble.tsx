@@ -160,7 +160,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
 
     const renderStatusTick = (status?: string) => {
       if (status === 'seen') {
-        return <CheckCheck size={14} color={colors.accent.secondary} />;
+        return <CheckCheck size={14} strokeWidth={2.4} color="#38BDF8" />;
       }
       if (status === 'delivered') {
         return <CheckCheck size={14} color={secondaryMetaColor} />;
@@ -452,15 +452,62 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
       </>
     );
 
+    const renderReactionsRow = (alignRight: boolean) => {
+      if (groupedReactions.length === 0) return null;
+      return (
+        <View
+          style={[
+            styles.reactionsContainer,
+            alignRight ? styles.reactionsMine : styles.reactionsOther,
+          ]}
+        >
+          {groupedReactions.map((r) => (
+            <Pressable
+              key={r.emoji}
+              style={[
+                styles.reactionPill,
+                shadows.soft,
+                {
+                  backgroundColor: r.reactedByMe
+                    ? colors.accent.primarySoft
+                    : colors.bg.secondary,
+                  borderColor: r.reactedByMe
+                    ? colors.accent.primary
+                    : colors.border.medium,
+                  borderRadius: radius.full,
+                },
+              ]}
+              onPress={() => onReactionPress(message, r.emoji)}
+            >
+              <Text style={styles.reactionEmoji}>{r.emoji}</Text>
+              {r.count > 1 ? (
+                <Text
+                  style={[
+                    typography.micro,
+                    {
+                      color: r.reactedByMe
+                        ? colors.accent.primary
+                        : colors.text.secondary,
+                      fontWeight: '700',
+                    },
+                  ]}
+                >
+                  {r.count}
+                </Text>
+              ) : null}
+            </Pressable>
+          ))}
+        </View>
+      );
+    };
+
     return (
       <Animated.View
         entering={FadeInDown.duration(200).delay(Math.min(index * 16, 120))}
         style={[
           styles.outerWrapper,
           isMine ? styles.outerMine : styles.outerOther,
-          groupedReactions.length > 0
-            ? { marginBottom: spacing.xl }
-            : { marginBottom: spacing.sm },
+          { marginBottom: spacing.sm + 2 },
         ]}
       >
         <Pressable onLongPress={handleLongPress} delayLongPress={280}>
@@ -510,69 +557,21 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
           )}
         </Pressable>
 
-        {!isMine ? (
+        {isMine ? (
+          renderReactionsRow(true)
+        ) : (
           <View
             style={[
-              styles.receivedTimeBelow,
-              {
-                marginTop: spacing.xs,
-                marginLeft: spacing.xs,
-                marginBottom: groupedReactions.length > 0 ? spacing.sm : 0,
-              },
+              styles.receivedFooterRow,
+              { marginTop: spacing.xs, marginLeft: spacing.xs },
             ]}
           >
+            {renderReactionsRow(false)}
             <Text style={[typography.micro, { color: colors.text.muted }]}>
               {timeString}
             </Text>
           </View>
-        ) : null}
-
-        {groupedReactions.length > 0 ? (
-          <View
-            style={[
-              styles.reactionsContainer,
-              isMine ? styles.reactionsMine : styles.reactionsOther,
-              !isMine && { bottom: 4 },
-            ]}
-          >
-            {groupedReactions.map((r) => (
-              <Pressable
-                key={r.emoji}
-                style={[
-                  styles.reactionPill,
-                  shadows.soft,
-                  {
-                    backgroundColor: r.reactedByMe
-                      ? colors.accent.primarySoft
-                      : colors.bg.secondary,
-                    borderColor: r.reactedByMe
-                      ? colors.accent.primary
-                      : colors.border.medium,
-                    borderRadius: radius.full,
-                  },
-                ]}
-                onPress={() => onReactionPress(message, r.emoji)}
-              >
-                <Text style={styles.reactionEmoji}>{r.emoji}</Text>
-                {r.count > 1 ? (
-                  <Text
-                    style={[
-                      typography.micro,
-                      {
-                        color: r.reactedByMe
-                          ? colors.accent.primary
-                          : colors.text.secondary,
-                        fontWeight: '700',
-                      },
-                    ]}
-                  >
-                    {r.count}
-                  </Text>
-                ) : null}
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
+        )}
       </Animated.View>
     );
   },
@@ -657,9 +656,11 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignSelf: 'flex-end',
   },
-  receivedTimeBelow: {
+  receivedFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   statusIndicator: {
     marginLeft: 4,
@@ -668,14 +669,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 4,
-    position: 'absolute',
-    bottom: -14,
   },
   reactionsMine: {
-    right: 8,
+    alignSelf: 'flex-end',
+    marginTop: 4,
+    marginRight: 4,
   },
   reactionsOther: {
-    left: 8,
+    alignSelf: 'flex-start',
   },
   reactionPill: {
     flexDirection: 'row',

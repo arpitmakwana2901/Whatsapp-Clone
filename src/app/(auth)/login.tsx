@@ -1,5 +1,5 @@
 // src/app/(auth)/login.tsx
-// Login screen for TAVRA - Authenticates ONLY via User ID and Password
+// Login screen for TAVRA - Authenticates via User ID or Mobile Number and Password
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -41,8 +41,8 @@ export default function LoginScreen() {
   const { login } = useAuth();
   const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
 
-  // ONLY User ID and Password are used for login
-  const [userId, setUserId] = useState('');
+  // User ID or Mobile Number and Password are used for login
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -50,6 +50,7 @@ export default function LoginScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [unverifiedUserId, setUnverifiedUserId] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
 
   useEffect(() => {
@@ -59,16 +60,17 @@ export default function LoginScreen() {
   // Handle Login button press
   const handleLogin = async () => {
     Keyboard.dismiss();
-    const trimmedUserId = userId.trim().toLowerCase();
+    const trimmedIdentifier = identifier.trim();
     const hasPassword = Boolean(password.trim());
 
     logUserActivity('AUTH', 'User pressed "Log In" button', {
-      userIdEntered: trimmedUserId || '[EMPTY]',
+      identifierEntered: trimmedIdentifier || '[EMPTY]',
       passwordLength: password.length,
     });
 
-    if (!trimmedUserId || !hasPassword) {
-      const validationErr = 'Please enter both your User ID and Password.';
+    if (!trimmedIdentifier || !hasPassword) {
+      const validationErr =
+        'Please enter your User ID or Mobile Number, and Password.';
       logAuthError('LOGIN', validationErr);
       setErrorMessage(validationErr);
       return;
@@ -77,20 +79,21 @@ export default function LoginScreen() {
     setErrorMessage('');
     setSuccessMessage('');
     setUnverifiedEmail(null);
+    setUnverifiedUserId(null);
     setIsLoading(true);
 
     try {
       logUserActivity(
         'AUTH',
-        `Submitting login credentials for User ID "${trimmedUserId}"`,
+        `Submitting login credentials for "${trimmedIdentifier}"`,
       );
-      const result = await loginUser(trimmedUserId, password);
+      const result = await loginUser(trimmedIdentifier, password);
 
       if (result.success && result.token && result.user) {
         setSuccessMessage('Login successful!');
         logAuthSuccess(
           'LOGIN',
-          `User successfully authenticated: ${trimmedUserId}`,
+          `User successfully authenticated: ${result.user.userId || trimmedIdentifier}`,
           { user: result.user, hasToken: true },
         );
 
@@ -101,6 +104,7 @@ export default function LoginScreen() {
           name: result.user.fullName || result.user.name || 'User',
           userId: result.user.userId,
           email: result.user.email,
+          mobileNumber: result.user.mobileNumber,
           isEmailVerified: result.user.isEmailVerified,
         });
 
@@ -108,14 +112,15 @@ export default function LoginScreen() {
         router.replace('/' as any);
       } else {
         const failureReason =
-          result.message || 'Invalid User ID or password.';
+          result.message || 'Invalid User ID / Mobile Number or password.';
         logAuthError('LOGIN', failureReason, {
-          userId: trimmedUserId,
+          identifier: trimmedIdentifier,
           serverResult: result,
         });
 
         if (result.isEmailVerified === false) {
           setUnverifiedEmail(result.email || null);
+          setUnverifiedUserId(result.userId || null);
         }
 
         setErrorMessage(failureReason);
@@ -143,7 +148,7 @@ export default function LoginScreen() {
         pathname: '/verify-email' as any,
         params: {
           email: unverifiedEmail,
-          userId: userId.trim().toLowerCase(),
+          userId: unverifiedUserId || identifier.trim().toLowerCase(),
         },
       });
     }
@@ -204,7 +209,7 @@ export default function LoginScreen() {
               { color: colors.text.secondary, textAlign: 'center' },
             ]}
           >
-            Log in with your User ID and Password
+            Log in with your User ID or Mobile Number
           </Text>
         </View>
 
@@ -292,7 +297,7 @@ export default function LoginScreen() {
               },
             ]}
           >
-            User ID (Username)
+            User ID or Mobile Number
           </Text>
           <View
             style={[
@@ -313,13 +318,13 @@ export default function LoginScreen() {
                 styles.input,
                 { color: colors.text.primary },
               ]}
-              placeholder="Enter your unique User ID"
+              placeholder="Enter User ID or Mobile Number"
               placeholderTextColor={colors.text.muted}
               autoCapitalize="none"
               autoCorrect={false}
-              value={userId}
+              value={identifier}
               onChangeText={(text) => {
-                setUserId(text);
+                setIdentifier(text);
                 if (errorMessage) setErrorMessage('');
               }}
             />
@@ -334,7 +339,7 @@ export default function LoginScreen() {
               },
             ]}
           >
-            Enter your registered User ID (not your email)
+            Log in with your registered User ID or Mobile Number
           </Text>
 
           <Text

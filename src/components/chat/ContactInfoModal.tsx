@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   Info,
@@ -61,7 +62,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
   onToggleFavorite,
   onOpenImage,
 }) => {
-  const { colors, radius, spacing, typography } = useAuroraTheme();
+  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
   const insets = useSafeAreaInsets();
 
   const resolvedContactAvatar = resolveMediaUrl(contactAvatar);
@@ -120,7 +121,18 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           }}
         >
           {/* Profile Identity Card */}
-          <GlassCard padding={spacing.xl}>
+          <GlassCard elevated padding={spacing.xl}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={
+                isDark
+                  ? ['rgba(108, 92, 231, 0.22)', 'rgba(0, 217, 192, 0.08)', 'transparent']
+                  : ['rgba(108, 92, 231, 0.14)', 'rgba(0, 217, 192, 0.06)', 'transparent']
+              }
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.heroBannerWash}
+            />
             <View style={styles.centerCol}>
               <Pressable
                 onPress={() => {
@@ -133,8 +145,9 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 <Avatar
                   name={contactName}
                   avatarUrl={contactAvatar}
-                  size={96}
+                  size={100}
                   isOnline={isOnline}
+                  hasUnreadRing={isOnline}
                 />
               </Pressable>
 
@@ -148,14 +161,28 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               </Text>
 
               {contactHandle ? (
-                <Text
+                <View
                   style={[
-                    typography.caption,
-                    { color: colors.accent.secondary, marginTop: 2 },
+                    styles.handlePill,
+                    {
+                      backgroundColor: colors.accent.primarySoft,
+                      borderColor: colors.border.subtle,
+                      borderRadius: radius.full,
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: 3,
+                      marginTop: spacing.xs,
+                    },
                   ]}
                 >
-                  @{contactHandle}
-                </Text>
+                  <Text
+                    style={[
+                      typography.micro,
+                      { color: colors.accent.secondary, fontWeight: '700' },
+                    ]}
+                  >
+                    @{contactHandle}
+                  </Text>
+                </View>
               ) : null}
 
               <Text
@@ -327,6 +354,16 @@ const styles = StyleSheet.create({
   },
   centerCol: {
     alignItems: 'center',
+  },
+  heroBannerWash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 118,
+  },
+  handlePill: {
+    borderWidth: 1,
   },
   detailRow: {
     flexDirection: 'row',

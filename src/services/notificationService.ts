@@ -23,6 +23,16 @@ export interface NotificationChatParams {
   userHandle: string;
 }
 
+export interface NotificationIncomingCallParams {
+  callId: string;
+  roomName: string;
+  callType: 'voice' | 'video';
+  callerId: string;
+  callerName: string;
+  callerAvatar: string;
+  callerHandle: string;
+}
+
 let cachedPushToken: string | null = null;
 let isHandlerConfigured = false;
 let isAndroidChannelConfigured = false;
@@ -231,10 +241,47 @@ export const extractChatParamsFromNotification = (
 };
 
 /**
+ * Extract incoming call params when a user taps an incoming_call push notification.
+ */
+export const extractIncomingCallFromNotification = (
+  response: Notifications.NotificationResponse | null | undefined,
+): NotificationIncomingCallParams | null => {
+  if (!response) return null;
+
+  const notificationId = response.notification?.request?.identifier;
+  if (notificationId && notificationId === lastHandledNotificationId) {
+    return null;
+  }
+
+  const data = response.notification?.request?.content?.data as
+    | Record<string, unknown>
+    | undefined;
+
+  if (!data || data.type !== 'incoming_call' || typeof data.callId !== 'string' || !data.callId) {
+    return null;
+  }
+
+  if (notificationId) {
+    lastHandledNotificationId = notificationId;
+  }
+
+  return {
+    callId: data.callId,
+    roomName: typeof data.roomName === 'string' ? data.roomName : '',
+    callType: data.callType === 'video' ? 'video' : 'voice',
+    callerId: typeof data.callerId === 'string' ? data.callerId : '',
+    callerName: typeof data.callerName === 'string' && data.callerName ? data.callerName : 'Unknown Caller',
+    callerAvatar: typeof data.callerAvatar === 'string' ? data.callerAvatar : '',
+    callerHandle: typeof data.callerHandle === 'string' ? data.callerHandle : '',
+  };
+};
+
+/**
  * Listen for notification taps (including cold-start launches) and invoke callback.
  */
 export const subscribeToNotificationResponses = (
   onOpenChat: (params: NotificationChatParams) => void,
+  onOpenIncomingCall?: (params: NotificationIncomingCallParams) => void,
 ): (() => void) => {
   if (Platform.OS === 'web') {
     return () => {};
@@ -242,17 +289,24 @@ export const subscribeToNotificationResponses = (
 
   configureForegroundNotifications();
 
+  const dispatchResponse = (response: Notifications.NotificationResponse | null | undefined) => {
+    const callParams = extractIncomingCallFromNotification(response);
+    if (callParams) {
+      onOpenIncomingCall?.(callParams);
+      return;
+    }
+
+    const chatParams = extractChatParamsFromNotification(response);
+    if (chatParams) {
+      onOpenChat(chatParams);
+    }
+  };
+
   const initialResponse = Notifications.getLastNotificationResponse();
-  const initialParams = extractChatParamsFromNotification(initialResponse);
-  if (initialParams) {
-    onOpenChat(initialParams);
-  }
+  dispatchResponse(initialResponse);
 
   const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    const params = extractChatParamsFromNotification(response);
-    if (params) {
-      onOpenChat(params);
-    }
+    dispatchResponse(response);
   });
 
   return () => {

@@ -12,11 +12,21 @@ const authRoute = require("./routes/authRoute");
 const userRoute = require("./routes/userRoute");
 const productRouter = require("./routes/productRoute");
 const messageRoute = require("./routes/messageRoute");
+const callRoute = require("./routes/callRoute");
+const statusRoute = require("./routes/statusRoute");
+const CallModel = require("./model/callModel");
 const MessageModel = require("./model/messageModel");
 const UserModel = require("./model/userModel");
 const { formatMessagePayload } = require("./utils/messageFormatter");
 const { deleteMessageAction, reactMessageAction } = require("./services/messageActions");
 const { sendMessagePushNotification } = require("./services/pushService");
+const {
+  initiateCall,
+  acceptCall,
+  rejectCall,
+  endCall,
+  handleUserDisconnectCallCleanup,
+} = require("./services/callService");
 
 const app = express();
 const server = http.createServer(app);
@@ -74,6 +84,10 @@ app.use("/auth", authRoute);
 app.use("/user", userRoute);
 app.use("/messages", messageRoute);
 app.use("/message", messageRoute);
+app.use("/calls", callRoute);
+app.use("/call", callRoute);
+app.use("/statuses", statusRoute);
+app.use("/status", statusRoute);
 app.use("/product", productRouter);
 
 // JSON error handler (e.g. Multer upload errors)
@@ -517,6 +531,83 @@ io.on("connection", (socket) => {
     });
   });
 
+  // -------------------------------------------------------------
+  // Voice & Video Call Signaling Events (Socket.IO)
+  // -------------------------------------------------------------
+  const runCallAction = async (actionFn, payload, ack, errorEventMessage) => {
+    try {
+      const result = await actionFn();
+      if (!result.success) {
+        socket.emit("call:error", {
+          message: result.message || errorEventMessage,
+          reason: result.reason,
+          callId: result.callId || payload?.callId,
+        });
+      }
+      if (typeof ack === "function") ack(result);
+    } catch (err) {
+      console.error(`[CALL SOCKET] ❌ ${errorEventMessage}:`, err.message);
+      const errRes = { success: false, message: errorEventMessage, error: err.message };
+      socket.emit("call:error", errRes);
+      if (typeof ack === "function") ack(errRes);
+    }
+  };
+
+  socket.on("call:initiate", (data, ack) => {
+    const targetId = data?.receiverId || data?.toUserId;
+    console.log(
+      `[CALL SOCKET] 📞 Received "call:initiate" from ${socket.userId} (socket=${socket.id}) -> receiver=${targetId}, type=${data?.callType}`
+    );
+    runCallAction(
+      () =>
+        initiateCall({
+          callerId: socket.userId,
+          receiverId: targetId,
+          callType: data?.callType,
+          io,
+        }),
+      data,
+      ack,
+      "Failed to initiate call"
+    );
+  });
+
+  socket.on("call:accept", (data, ack) => {
+    console.log(
+      `[CALL SOCKET] 🤝 Received "call:accept" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+    );
+    runCallAction(
+      () => acceptCall({ callId: data?.callId, userId: socket.userId, io }),
+      data,
+      ack,
+      "Failed to accept call"
+    );
+  });
+
+  socket.on("call:reject", (data, ack) => {
+    console.log(
+      `[CALL SOCKET] ❌ Received "call:reject" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+    );
+    runCallAction(
+      () => rejectCall({ callId: data?.callId, userId: socket.userId, io }),
+      data,
+      ack,
+      "Failed to reject call"
+    );
+  });
+
+  socket.on("call:end", (data, ack) => {
+    console.log(
+      `[CALL SOCKET] 📴 Received "call:end" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+    );
+    runCallAction(
+      () => endCall({ callId: data?.callId, userId: socket.userId, io }),
+      data,
+      ack,
+      "Failed to end call"
+    );
+  });
+
   socket.on("disconnect", async (reason) => {
     console.log(`[SOCKET] 🚪 Disconnected: ${userName} (${userId}) [Socket ID: ${socket.id}] [Reason: ${reason}]`);
 
@@ -530,6 +621,8 @@ io.on("connection", (socket) => {
         const lastSeenDate = new Date();
 
         try {
+          await handleUserDisconnectCallCleanup({ userId, io });
+
           // Store the lastSeen timestamp and isOnline=false in MongoDB
           const updatedUser = await UserModel.findByIdAndUpdate(
             userId,
@@ -572,6 +665,10 @@ server.listen(PORT, async () => {
 
     // Reset any stale isOnline statuses from previous server run to ensure clean state
     await UserModel.updateMany({ isOnline: true }, { isOnline: false, lastSeen: new Date() });
+    await CallModel.updateMany(
+      { status: { $in: ["ringing", "ongoing"] } },
+      { $set: { status: "ended", endedAt: new Date() } }
+    );
     console.log("[SERVER] ✅ Initialized: Stale online statuses reset to offline in MongoDB");
   } catch (error) {
     console.error("MongoDB connection error on startup:", error.message);

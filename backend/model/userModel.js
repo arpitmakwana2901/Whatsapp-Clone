@@ -23,6 +23,14 @@ const userSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    mobileNumber: {
+      type: String,
+      required: true,
+      unique: true,
+      sparse: true,
+      trim: true,
+      index: true,
+    },
     password: {
       type: String,
       required: true,

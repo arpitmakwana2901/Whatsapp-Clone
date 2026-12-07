@@ -8,6 +8,7 @@ import { getToken, getUser, removeToken, saveToken, saveUser } from '@/services/
 import {
   connectSocket,
   disconnectSocket,
+  onUserProfileUpdated,
   resetSocket,
 } from '@/services/socketService';
 import {
@@ -25,6 +26,7 @@ export interface User {
   fullName: string;
   userId: string;
   email: string;
+  mobileNumber?: string | null;
   isEmailVerified?: boolean;
   avatarUrl?: string | null;
   about?: string;
@@ -155,6 +157,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [token]);
 
+  // Keep current user's profile fields synced if updated in real time
+  useEffect(() => {
+    if (!token) return;
+    const unsubscribe = onUserProfileUpdated((profile) => {
+      setUser((prev) => {
+        const myId = prev?.id || prev?._id;
+        if (!prev || !myId || profile.userId !== myId) return prev;
+        const merged: User = {
+          ...prev,
+          fullName: profile.fullName || prev.fullName,
+          name: profile.name || profile.fullName || prev.name,
+          avatarUrl: profile.avatarUrl,
+          about: profile.about ?? prev.about,
+          showLastSeen: profile.showLastSeen,
+        };
+        saveUser(merged).catch(() => {});
+        return merged;
+      });
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [token]);
+
   // Save auth state upon successful login
   const login = async (newToken: string, userData: User) => {
     logUserActivity('AUTH', `Saving authentication session for ${userData.email}`, {
@@ -186,6 +213,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setToken(null);
     setUser(null);
+    useUserStore.getState().updateProfile({
+      displayNameOverride: '',
+      bio: 'Hey there! I am using TAVRA.',
+    });
 
     await removeToken();
     logUserActivity('AUTH', 'Authentication storage cleared successfully');

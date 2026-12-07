@@ -43,22 +43,22 @@ export interface AuroraColors {
 
 export const DarkAuroraColors: AuroraColors = {
   bg: {
-    primary: '#090D16',
-    secondary: '#111726',
-    tertiary: '#182034',
-    glass: 'rgba(17, 23, 38, 0.78)',
-    glassStrong: 'rgba(20, 27, 45, 0.94)',
-    elevated: '#1E2840',
+    primary: '#000000',
+    secondary: '#0B0D12',
+    tertiary: '#141821',
+    glass: 'rgba(14, 16, 22, 0.82)',
+    glassStrong: 'rgba(10, 12, 17, 0.96)',
+    elevated: '#1A1F2B',
   },
   accent: {
     primary: '#6C5CE7',
-    primarySoft: 'rgba(108, 92, 231, 0.14)',
+    primarySoft: 'rgba(108, 92, 231, 0.16)',
     secondary: '#00D9C0',
     secondarySoft: 'rgba(0, 217, 192, 0.14)',
     gradient: ['#6C5CE7', '#00D9C0'] as const,
     sentGradient: ['#6C5CE7', '#3B82F6'] as const,
     ringGradient: ['#6C5CE7', '#8B7EFF', '#00D9C0'] as const,
-    glow: 'rgba(108, 92, 231, 0.28)',
+    glow: 'rgba(108, 92, 231, 0.32)',
   },
   text: {
     primary: '#F8FAFC',
@@ -68,9 +68,9 @@ export const DarkAuroraColors: AuroraColors = {
     onSent: '#FFFFFF',
   },
   border: {
-    subtle: 'rgba(255, 255, 255, 0.06)',
-    medium: 'rgba(255, 255, 255, 0.12)',
-    glow: 'rgba(108, 92, 231, 0.45)',
+    subtle: 'rgba(255, 255, 255, 0.08)',
+    medium: 'rgba(255, 255, 255, 0.14)',
+    glow: 'rgba(108, 92, 231, 0.48)',
   },
   status: {
     success: '#22C55E',
@@ -84,22 +84,22 @@ export const DarkAuroraColors: AuroraColors = {
 
 export const LightAuroraColors: AuroraColors = {
   bg: {
-    primary: '#F6F8FC',
+    primary: '#F4F7FC',
     secondary: '#FFFFFF',
-    tertiary: '#EDF1F9',
-    glass: 'rgba(255, 255, 255, 0.86)',
-    glassStrong: 'rgba(255, 255, 255, 0.96)',
+    tertiary: '#EBF0F8',
+    glass: 'rgba(255, 255, 255, 0.88)',
+    glassStrong: 'rgba(255, 255, 255, 0.97)',
     elevated: '#E2E8F4',
   },
   accent: {
     primary: '#6C5CE7',
-    primarySoft: 'rgba(108, 92, 231, 0.1)',
+    primarySoft: 'rgba(108, 92, 231, 0.11)',
     secondary: '#00B8A3',
     secondarySoft: 'rgba(0, 184, 163, 0.12)',
     gradient: ['#6C5CE7', '#00D9C0'] as const,
     sentGradient: ['#6C5CE7', '#3B82F6'] as const,
     ringGradient: ['#6C5CE7', '#8B7EFF', '#00D9C0'] as const,
-    glow: 'rgba(108, 92, 231, 0.18)',
+    glow: 'rgba(108, 92, 231, 0.2)',
   },
   text: {
     primary: '#0F172A',
@@ -109,9 +109,9 @@ export const LightAuroraColors: AuroraColors = {
     onSent: '#FFFFFF',
   },
   border: {
-    subtle: 'rgba(15, 23, 42, 0.06)',
-    medium: 'rgba(15, 23, 42, 0.12)',
-    glow: 'rgba(108, 92, 231, 0.35)',
+    subtle: 'rgba(15, 23, 42, 0.07)',
+    medium: 'rgba(15, 23, 42, 0.13)',
+    glow: 'rgba(108, 92, 231, 0.36)',
   },
   status: {
     success: '#16A34A',

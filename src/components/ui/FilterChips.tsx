@@ -24,11 +24,11 @@ const FilterChipItem: React.FC<FilterChipItemProps> = ({
   active,
   onSelect,
 }) => {
-  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
+  const { colors, isDark, radius, shadows, spacing, typography } = useAuroraTheme();
   const { animatedStyle, onPressIn, onPressOut } = useAuroraPress(0.95, 0.9);
 
   return (
-    <Animated.View style={animatedStyle}>
+    <Animated.View style={[animatedStyle, active ? shadows.glow : undefined]}>
       <Pressable
         onPress={() => onSelect(label)}
         onPressIn={onPressIn}
@@ -45,7 +45,7 @@ const FilterChipItem: React.FC<FilterChipItemProps> = ({
               {
                 borderRadius: radius.full,
                 paddingHorizontal: spacing.lg,
-                paddingVertical: 7,
+                paddingVertical: 8,
               },
             ]}
           >
@@ -66,9 +66,11 @@ const FilterChipItem: React.FC<FilterChipItemProps> = ({
                 borderRadius: radius.full,
                 paddingHorizontal: spacing.lg,
                 paddingVertical: 7,
+                borderWidth: 1,
+                borderColor: colors.border.subtle,
                 backgroundColor: isDark
-                  ? 'rgba(255, 255, 255, 0.045)'
-                  : 'rgba(15, 23, 42, 0.04)',
+                  ? 'rgba(255, 255, 255, 0.05)'
+                  : 'rgba(255, 255, 255, 0.8)',
               },
             ]}
           >

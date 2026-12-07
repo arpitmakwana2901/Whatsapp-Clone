@@ -56,19 +56,61 @@ async function runTestSuite() {
 
   const testUserId = `test_user_${Date.now()}`;
   const testEmail = `${testUserId}@example.com`;
+  const testMobileNumber = `+91${Date.now().toString().slice(-10)}`;
   const testPassword = "Password123!";
   const testFullName = "Test Runner";
 
   try {
     // -----------------------------------------------------------
+    // TEST 0: Missing & Invalid Mobile Number Validation
+    // -----------------------------------------------------------
+    console.log("▶ TEST 0a: Rejecting Missing Mobile Number...");
+    {
+      const { req, res } = createMockReqRes({
+        fullName: testFullName,
+        userId: testUserId,
+        email: testEmail,
+        password: testPassword,
+        confirmPassword: testPassword,
+      });
+      await register(req, res);
+      const data = res.getData();
+      if (res.getStatusCode() === 400 && data.success === false) {
+        console.log("  ✅ PASS: Missing mobile number correctly rejected (400)");
+      } else {
+        throw new Error(`TEST 0a Failed: ${JSON.stringify(data)}`);
+      }
+    }
+
+    console.log("\n▶ TEST 0b: Rejecting Invalid Mobile Number...");
+    {
+      const { req, res } = createMockReqRes({
+        fullName: testFullName,
+        userId: testUserId,
+        email: testEmail,
+        mobileNumber: "12345",
+        password: testPassword,
+        confirmPassword: testPassword,
+      });
+      await register(req, res);
+      const data = res.getData();
+      if (res.getStatusCode() === 400 && data.success === false) {
+        console.log("  ✅ PASS: Invalid mobile number correctly rejected (400)");
+      } else {
+        throw new Error(`TEST 0b Failed: ${JSON.stringify(data)}`);
+      }
+    }
+
+    // -----------------------------------------------------------
     // TEST 1: Invalid email format
     // -----------------------------------------------------------
-    console.log("▶ TEST 1: Rejecting Invalid Email Format...");
+    console.log("\n▶ TEST 1: Rejecting Invalid Email Format...");
     {
       const { req, res } = createMockReqRes({
         fullName: testFullName,
         userId: testUserId,
         email: "not-an-email",
+        mobileNumber: testMobileNumber,
         password: testPassword,
         confirmPassword: testPassword,
       });
@@ -90,6 +132,7 @@ async function runTestSuite() {
         fullName: testFullName,
         userId: testUserId,
         email: testEmail,
+        mobileNumber: testMobileNumber,
         password: testPassword,
         confirmPassword: "WrongConfirmPassword",
       });
@@ -111,6 +154,7 @@ async function runTestSuite() {
         fullName: testFullName,
         userId: testUserId,
         email: testEmail,
+        mobileNumber: testMobileNumber,
         password: testPassword,
         confirmPassword: testPassword,
       });
@@ -291,6 +335,7 @@ async function runTestSuite() {
         fullName: "Another Person",
         userId: testUserId, // duplicate
         email: "different_email@example.com",
+        mobileNumber: "9876543210",
         password: testPassword,
         confirmPassword: testPassword,
       });
@@ -312,6 +357,7 @@ async function runTestSuite() {
         fullName: "Another Person",
         userId: "different_user_id",
         email: testEmail, // duplicate
+        mobileNumber: "9876543211",
         password: testPassword,
         confirmPassword: testPassword,
       });
@@ -321,6 +367,28 @@ async function runTestSuite() {
         console.log(`  ✅ PASS: Duplicate Email blocked (409) - "${data.message}"`);
       } else {
         throw new Error(`TEST 10 Failed: ${JSON.stringify(data)}`);
+      }
+    }
+
+    // -----------------------------------------------------------
+    // TEST 10b: Duplicate Mobile Number Prevention
+    // -----------------------------------------------------------
+    console.log("\n▶ TEST 10b: Duplicate Mobile Number Prevention...");
+    {
+      const { req, res } = createMockReqRes({
+        fullName: "Another Person",
+        userId: "different_user_id_2",
+        email: "another_email@example.com",
+        mobileNumber: testMobileNumber, // duplicate
+        password: testPassword,
+        confirmPassword: testPassword,
+      });
+      await register(req, res);
+      const data = res.getData();
+      if (res.getStatusCode() === 409 && data.success === false) {
+        console.log(`  ✅ PASS: Duplicate Mobile Number blocked (409) - "${data.message}"`);
+      } else {
+        throw new Error(`TEST 10b Failed: ${JSON.stringify(data)}`);
       }
     }
 
@@ -339,6 +407,37 @@ async function runTestSuite() {
         console.log(`  ✅ PASS: Login successful with User ID "${testUserId}" (200)`);
       } else {
         throw new Error(`TEST 11 Failed: ${JSON.stringify(data)}`);
+      }
+    }
+
+    // -----------------------------------------------------------
+    // TEST 11b: Login with Mobile Number (via mobileNumber and via userId field)
+    // -----------------------------------------------------------
+    console.log("\n▶ TEST 11b: Login Using Mobile Number and Password...");
+    {
+      const { req, res } = createMockReqRes({
+        mobileNumber: testMobileNumber,
+        password: testPassword,
+      });
+      await login(req, res);
+      const data = res.getData();
+      if (res.getStatusCode() === 200 && data.success === true && data.token && data.user?.mobileNumber === testMobileNumber) {
+        console.log(`  ✅ PASS: Login successful via mobileNumber "${testMobileNumber}" (200)`);
+      } else {
+        throw new Error(`TEST 11b (mobileNumber) Failed: ${JSON.stringify(data)}`);
+      }
+
+      // Also verify passing mobile number in `userId` / `identifier` field without `+`
+      const { req: req2, res: res2 } = createMockReqRes({
+        userId: testMobileNumber.replace(/^\+/, ""),
+        password: testPassword,
+      });
+      await login(req2, res2);
+      const data2 = res2.getData();
+      if (res2.getStatusCode() === 200 && data2.success === true && data2.token) {
+        console.log(`  ✅ PASS: Login successful via identifier/userId field with mobile "${testMobileNumber.replace(/^\+/, "")}" (200)`);
+      } else {
+        throw new Error(`TEST 11b (identifier) Failed: ${JSON.stringify(data2)}`);
       }
     }
 
@@ -386,9 +485,12 @@ async function runTestSuite() {
     console.log("==========================================================");
   } catch (err) {
     console.error("\n❌ TEST SUITE FAILED:", err.message);
+    process.exitCode = 1;
   } finally {
+    await UserModel.deleteOne({ userId: testUserId }).catch(() => {});
+    await PendingRegistrationModel.deleteOne({ userId: testUserId }).catch(() => {});
     await mongoose.connection.close();
-    process.exit(0);
+    process.exit(process.exitCode || 0);
   }
 }
 

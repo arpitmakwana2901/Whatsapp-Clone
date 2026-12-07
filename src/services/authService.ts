@@ -12,6 +12,7 @@ export interface AuthUser {
   name?: string;
   userId: string;
   email: string;
+  mobileNumber?: string | null;
   isEmailVerified?: boolean;
   avatarUrl?: string | null;
   about?: string;
@@ -27,6 +28,7 @@ export interface AuthResponse {
   user?: AuthUser;
   email?: string;
   userId?: string;
+  mobileNumber?: string;
   isEmailVerified?: boolean;
   retryAfter?: number;
 }
@@ -61,6 +63,7 @@ export const registerUser = async (
   fullName: string,
   userId: string,
   email: string,
+  mobileNumber: string,
   password: string,
   confirmPassword?: string
 ): Promise<AuthResponse> => {
@@ -68,11 +71,17 @@ export const registerUser = async (
   const sanitizedEmail = email.trim().toLowerCase();
   const trimmedFullName = fullName.trim();
   const trimmedUserId = userId.trim().toLowerCase();
+  const trimmedMobileNumber = mobileNumber.trim().replace(/[\s\-().]/g, '');
 
   logUserActivity('API', 'Initiating registration API request', {
     url: endpoint,
     method: 'POST',
-    user: { fullName: trimmedFullName, userId: trimmedUserId, email: sanitizedEmail },
+    user: {
+      fullName: trimmedFullName,
+      userId: trimmedUserId,
+      email: sanitizedEmail,
+      mobileNumber: trimmedMobileNumber,
+    },
   });
 
   try {
@@ -85,6 +94,7 @@ export const registerUser = async (
         fullName: trimmedFullName,
         userId: trimmedUserId,
         email: sanitizedEmail,
+        mobileNumber: trimmedMobileNumber,
         password,
         confirmPassword: confirmPassword || password,
       }),
@@ -234,18 +244,18 @@ export const resendVerificationOtp = async (
   }
 };
 
-// 4. Login using User ID and Password ONLY
+// 4. Login using User ID or Mobile Number and Password
 export const loginUser = async (
-  userId: string,
+  identifier: string,
   password: string
 ): Promise<AuthResponse> => {
   const endpoint = `${API_BASE_URL}/auth/login`;
-  const sanitizedUserId = userId.trim();
+  const sanitizedIdentifier = identifier.trim();
 
   logUserActivity('API', 'Initiating login API request', {
     url: endpoint,
     method: 'POST',
-    userId: sanitizedUserId,
+    identifier: sanitizedIdentifier,
   });
 
   try {
@@ -255,7 +265,8 @@ export const loginUser = async (
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        userId: sanitizedUserId,
+        identifier: sanitizedIdentifier,
+        userId: sanitizedIdentifier,
         password,
       }),
     });
@@ -276,7 +287,7 @@ export const loginUser = async (
     }
 
     if (response.ok && data.success) {
-      logAuthSuccess('LOGIN', `Login succeeded for ${sanitizedUserId}`, {
+      logAuthSuccess('LOGIN', `Login succeeded for ${sanitizedIdentifier}`, {
         user: data.user,
         hasToken: !!data.token,
       });

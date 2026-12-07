@@ -337,9 +337,9 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   const outerGlassColors: readonly [string, string, string] = isDark
     ? [
-        'rgba(255, 255, 255, 0.14)',
-        'rgba(22, 29, 48, 0.84)',
-        'rgba(10, 14, 24, 0.92)',
+        'rgba(255, 255, 255, 0.13)',
+        'rgba(14, 16, 22, 0.9)',
+        'rgba(5, 6, 10, 0.96)',
       ]
     : [
         'rgba(255, 255, 255, 0.95)',

@@ -6,6 +6,7 @@ export type ActivityCategory =
   | 'NAV'
   | 'AUTH'
   | 'CHAT'
+  | 'CALL'
   | 'INTERACTION'
   | 'SOCKET'
   | 'API'
@@ -16,6 +17,7 @@ const CATEGORY_TAGS: Record<ActivityCategory, string> = {
   NAV: '🧭 [NAVIGATION]',
   AUTH: '🔐 [AUTH]',
   CHAT: '💬 [CHAT]',
+  CALL: '📞 [CALL]',
   INTERACTION: '👆 [INTERACTION]',
   SOCKET: '⚡ [SOCKET]',
   API: '🌐 [API]',

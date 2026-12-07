@@ -22,12 +22,13 @@ import { GradientButton } from '@/components/ui/GradientButton';
 import { SearchBar } from '@/components/ui/SearchBar';
 import { SkeletonShimmer } from '@/components/ui/SkeletonShimmer';
 import { logUserActivity } from '@/utils/activityLogger';
+import { formatLastSeen } from '@/utils/formatters';
 
 export default function ContactsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, token } = useAuth();
-  const { colors, radius, spacing, typography } = useAuroraTheme();
+  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
 
   const [contacts, setContacts] = useState<UserItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -254,15 +255,15 @@ export default function ContactsScreen() {
               </Text>
             </View>
           )}
-          renderItem={({ item }) => (
-            <View>
+          renderItem={({ item, index }) => (
+            <Animated.View entering={FadeInDown.duration(200).delay(Math.min(index * 28, 180))}>
               <Pressable
                 onPress={() => handleOpenChat(item)}
                 style={({ pressed }) => [
                   styles.contactRow,
                   {
                     paddingHorizontal: spacing.xl,
-                    paddingVertical: spacing.md + 2,
+                    paddingVertical: spacing.md + 3,
                     gap: spacing.md + 2,
                   },
                   pressed && { opacity: 0.78 },
@@ -271,7 +272,7 @@ export default function ContactsScreen() {
                 <Avatar
                   name={item.name}
                   avatarUrl={item.avatarUrl}
-                  size={50}
+                  size={52}
                   isOnline={Boolean(item.isOnline)}
                 />
                 <View style={{ flex: 1 }}>
@@ -292,7 +293,11 @@ export default function ContactsScreen() {
                     numberOfLines={1}
                   >
                     {item.userId ? `@${item.userId} • ` : ''}
-                    {item.isOnline ? 'Online' : item.email}
+                    {item.isOnline
+                      ? 'Online'
+                      : item.showLastSeen !== false && item.lastSeen
+                      ? formatLastSeen(item.lastSeen)
+                      : item.email}
                   </Text>
                 </View>
                 <View
@@ -300,6 +305,10 @@ export default function ContactsScreen() {
                     styles.chatIconPill,
                     {
                       backgroundColor: colors.accent.primarySoft,
+                      borderColor: isDark
+                        ? 'rgba(108, 92, 231, 0.28)'
+                        : 'rgba(108, 92, 231, 0.18)',
+                      borderWidth: 1,
                       borderRadius: radius.full,
                       paddingHorizontal: spacing.md,
                       paddingVertical: spacing.xs + 2,
@@ -323,12 +332,12 @@ export default function ContactsScreen() {
                   styles.hairline,
                   {
                     backgroundColor: colors.border.subtle,
-                    marginLeft: 84,
+                    marginLeft: 86,
                     marginRight: spacing.xl,
                   },
                 ]}
               />
-            </View>
+            </Animated.View>
           )}
         />
       )}

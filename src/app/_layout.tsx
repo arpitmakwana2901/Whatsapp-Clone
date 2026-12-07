@@ -25,13 +25,16 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
+import { CallManager } from '@/components/call/CallManager';
 import { GlobalToast } from '@/components/ui/GlobalToast';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { requestCallToken } from '@/services/callService';
 import {
   presentForegroundMessageNotification,
   subscribeToNotificationResponses,
 } from '@/services/notificationService';
-import { onReceiveMessage } from '@/services/socketService';
+import { notifyMessageDelivered, onReceiveMessage } from '@/services/socketService';
+import { useCallStore } from '@/store/useCallStore';
 import { useChatStore } from '@/store/useChatStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { DarkAuroraColors, LightAuroraColors } from '@/theme';
@@ -46,23 +49,46 @@ function RootNavigation() {
   const pathname = usePathname();
   const router = useRouter();
 
-  // Route to the sender's chat screen when the user taps a push notification
+  // Route to chat or incoming call screen when the user taps a push notification
   useEffect(() => {
     if (isLoading || !token) return;
 
-    const unsubscribe = subscribeToNotificationResponses((chatParams) => {
-      router.push({
-        pathname: '/chat' as any,
-        params: {
-          userId: chatParams.userId,
-          userName: chatParams.userName,
-          userEmail: chatParams.userEmail,
-          userAvatar: chatParams.userAvatar,
-          userAbout: chatParams.userAbout,
-          userHandle: chatParams.userHandle,
-        },
-      });
-    });
+    const unsubscribe = subscribeToNotificationResponses(
+      (chatParams) => {
+        router.push({
+          pathname: '/chat' as any,
+          params: {
+            userId: chatParams.userId,
+            userName: chatParams.userName,
+            userEmail: chatParams.userEmail,
+            userAvatar: chatParams.userAvatar,
+            userAbout: chatParams.userAbout,
+            userHandle: chatParams.userHandle,
+          },
+        });
+      },
+      async (callParams) => {
+        const res = await requestCallToken(callParams.callId, token);
+        if (res.success && callParams.callerId) {
+          useCallStore.getState().applyIncomingCall({
+            callId: callParams.callId,
+            roomName: res.roomName || callParams.roomName,
+            callType: callParams.callType,
+            status: 'ringing',
+            initiatedAt: new Date().toISOString(),
+            caller: {
+              id: callParams.callerId,
+              fullName: callParams.callerName,
+              name: callParams.callerName,
+              userId: callParams.callerHandle,
+              avatarUrl: callParams.callerAvatar || null,
+            },
+          });
+        } else {
+          router.push('/calls' as any);
+        }
+      },
+    );
 
     return unsubscribe;
   }, [isLoading, token, router]);
@@ -75,6 +101,11 @@ function RootNavigation() {
     const unsubscribe = onReceiveMessage((message) => {
       if (!message.senderId || message.senderId === currentUserId) {
         return;
+      }
+
+      const msgId = message._id || message.id;
+      if (msgId && !msgId.startsWith('temp-')) {
+        notifyMessageDelivered(msgId);
       }
 
       const activeChatUserId = useChatStore.getState().activeChatUserId;
@@ -115,8 +146,12 @@ function RootNavigation() {
     return <Slot />;
   }
 
-  // If navigating to individual chat screen, render without bottom tabs
-  if (pathname.startsWith('/chat')) {
+  // If navigating to individual chat, profile, or call history screen, render without bottom tabs
+  if (
+    pathname.startsWith('/chat') ||
+    pathname.startsWith('/profile') ||
+    pathname.startsWith('/calls')
+  ) {
     return <Slot />;
   }
 
@@ -156,6 +191,7 @@ export default function RootLayout() {
           <StatusBar style={isDark ? 'light' : 'dark'} />
           <AnimatedSplashOverlay isLoading={!fontsLoaded ? true : undefined} />
           <RootNavigation />
+          <CallManager />
           <GlobalToast />
         </ThemeProvider>
       </AuthProvider>

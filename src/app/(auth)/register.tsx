@@ -18,6 +18,7 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Phone,
   ShieldCheck,
   User,
 } from 'lucide-react-native';
@@ -38,6 +39,7 @@ export default function RegisterScreen() {
 
   const [fullName, setFullName] = useState('');
   const [userId, setUserId] = useState('');
+  const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -54,6 +56,7 @@ export default function RegisterScreen() {
   const validateForm = (): string | null => {
     const trimmedFullName = fullName.trim();
     const trimmedUserId = userId.trim();
+    const normalizedMobile = mobileNumber.trim().replace(/[\s\-().]/g, '');
 
     if (!trimmedFullName) {
       return 'Please enter your Full Name.';
@@ -64,6 +67,12 @@ export default function RegisterScreen() {
     const userIdRegex = /^[a-zA-Z0-9_]{3,30}$/;
     if (!userIdRegex.test(trimmedUserId)) {
       return 'User ID must be 3-30 characters long and contain only letters, numbers, and underscores.';
+    }
+    if (!normalizedMobile) {
+      return 'Please enter your Mobile Number.';
+    }
+    if (!/^\+?\d{10,15}$/.test(normalizedMobile)) {
+      return 'Please enter a valid mobile number (10 to 15 digits).';
     }
     if (!password) {
       return 'Please enter a Password.';
@@ -92,6 +101,7 @@ export default function RegisterScreen() {
 
     const trimmedFullName = fullName.trim();
     const trimmedUserId = userId.trim().toLowerCase();
+    const normalizedMobile = mobileNumber.trim().replace(/[\s\-().]/g, '');
 
     setErrorMessage('');
     setIsLoading(true);
@@ -122,6 +132,7 @@ export default function RegisterScreen() {
         params: {
           fullName: trimmedFullName,
           userId: trimmedUserId,
+          mobileNumber: normalizedMobile,
           password: password,
         },
       });
@@ -331,6 +342,62 @@ export default function RegisterScreen() {
             ]}
           >
             Used for login and identifying your account
+          </Text>
+
+          <Text
+            style={[
+              typography.caption,
+              {
+                color: colors.text.primary,
+                fontWeight: '600',
+                marginBottom: spacing.xs + 2,
+              },
+            ]}
+          >
+            Mobile Number
+          </Text>
+          <View
+            style={[
+              styles.inputContainer,
+              {
+                backgroundColor: colors.bg.secondary,
+                borderColor: colors.border.subtle,
+                borderRadius: radius.md,
+                paddingHorizontal: spacing.md,
+                gap: spacing.sm,
+              },
+            ]}
+          >
+            <Phone size={18} color={colors.text.muted} />
+            <TextInput
+              style={[
+                typography.body,
+                styles.input,
+                { color: colors.text.primary },
+              ]}
+              placeholder="e.g. +91 98765 43210"
+              placeholderTextColor={colors.text.muted}
+              keyboardType="phone-pad"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={mobileNumber}
+              onChangeText={(text) => {
+                setMobileNumber(text.replace(/[^0-9+\s\-()]/g, ''));
+                if (errorMessage) setErrorMessage('');
+              }}
+            />
+          </View>
+          <Text
+            style={[
+              typography.micro,
+              {
+                color: colors.text.muted,
+                marginTop: spacing.xs,
+                marginBottom: spacing.md,
+              },
+            ]}
+          >
+            Required — can also be used to log in
           </Text>
 
           <Text

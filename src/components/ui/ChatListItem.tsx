@@ -52,7 +52,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
     onArchive,
     onDelete,
   }) => {
-    const { colors, radius, spacing, typography } = useAuroraTheme();
+    const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
     const translateX = useSharedValue(0);
     const pressScale = useSharedValue(1);
     const pressOpacity = useSharedValue(1);
@@ -207,9 +207,15 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
               style={[
                 styles.rowCard,
                 {
-                  backgroundColor: colors.bg.primary,
+                  backgroundColor: isDark
+                    ? unreadCount > 0
+                      ? 'rgba(108, 92, 231, 0.08)'
+                      : 'transparent'
+                    : unreadCount > 0
+                    ? '#EFF2FA'
+                    : colors.bg.primary,
                   paddingHorizontal: spacing.xl,
-                  paddingVertical: spacing.md + 2,
+                  paddingVertical: spacing.md + 3,
                   gap: spacing.md + 2,
                 },
               ]}
@@ -283,7 +289,8 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
                           conversation.lastMessageStatus === 'seen' ? (
                             <CheckCheck
                               size={14}
-                              color={colors.accent.secondary}
+                              strokeWidth={2.4}
+                              color="#38BDF8"
                             />
                           ) : conversation.lastMessageStatus === 'delivered' ? (
                             <CheckCheck size={14} color={colors.text.muted} />

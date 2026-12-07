@@ -15,6 +15,12 @@ const pendingRegistrationSchema = new mongoose.Schema({
     trim: true,
     index: true,
   },
+  mobileNumber: {
+    type: String,
+    required: true,
+    trim: true,
+    index: true,
+  },
   fullName: {
     type: String,
     required: true,

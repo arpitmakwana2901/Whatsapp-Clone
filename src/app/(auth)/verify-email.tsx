@@ -55,12 +55,14 @@ export default function VerifyEmailScreen() {
   const params = useLocalSearchParams<{
     fullName?: string;
     userId?: string;
+    mobileNumber?: string;
     password?: string;
     email?: string;
   }>();
 
   const fullName = params.fullName || 'User';
   const userId = params.userId || '';
+  const mobileNumber = params.mobileNumber || '';
   const initialPassword = params.password || '';
 
   const [email, setEmail] = useState(params.email || '');
@@ -137,6 +139,12 @@ export default function VerifyEmailScreen() {
       return;
     }
 
+    if (!mobileNumber.trim()) {
+      setErrorMessage('Mobile number is required. Please go back and enter your mobile number.');
+      logAuthError('SIGNUP', 'Missing mobile number in verify-email step');
+      return;
+    }
+
     setErrorMessage('');
     setSuccessMessage('');
     setIsSendingOtp(true);
@@ -151,6 +159,7 @@ export default function VerifyEmailScreen() {
         fullName,
         userId,
         trimmedEmail,
+        mobileNumber,
         initialPassword,
       );
 

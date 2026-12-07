@@ -44,7 +44,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   hasUnreadRing = false,
   accentGradient,
 }) => {
-  const { colors, typography } = useAuroraTheme();
+  const { colors, shadows, typography } = useAuroraTheme();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const [prevAvatar, setPrevAvatar] = useState<string | null>(null);
   const resolvedAvatar = resolveMediaUrl(avatarUrl);
@@ -166,6 +166,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         <View
           style={[
             styles.onlineDot,
+            shadows.soft,
             {
               width: dotSize,
               height: dotSize,

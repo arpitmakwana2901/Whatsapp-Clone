@@ -91,9 +91,11 @@ import {
   uploadMediaFile,
 } from '@/services/messageService';
 import { fetchUserStatus, UserItem } from '@/services/userService';
+import { useCallStore } from '@/store/useCallStore';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuroraTheme } from '@/theme';
 import { logUserActivity } from '@/utils/activityLogger';
+import { formatLastSeen } from '@/utils/formatters';
 import { MessageBubble } from '@/components/chat/MessageBubble';
 import { SwipeableMessage } from '@/components/chat/SwipeableMessage';
 import { MessageActionModal } from '@/components/chat/MessageActionModal';
@@ -110,59 +112,11 @@ import { GradientButton } from '@/components/ui/GradientButton';
 import { IconButton } from '@/components/ui/IconButton';
 import { SkeletonShimmer } from '@/components/ui/SkeletonShimmer';
 
+export { formatLastSeen };
+
 const QUICK_INPUT_EMOJIS = [
   '😀', '😂', '🥰', '🔥', '✨', '🚀', '👍', '❤️', '🙌', '🎉', '😮', '🤔',
 ];
-
-export const formatLastSeen = (lastSeen?: string | Date | null): string => {
-  if (!lastSeen) {
-    return 'offline';
-  }
-
-  const date = new Date(lastSeen);
-  if (isNaN(date.getTime())) {
-    return 'offline';
-  }
-
-  const now = new Date();
-  const timeString = date.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-
-  const isToday =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
-
-  if (isToday) {
-    return `last seen today at ${timeString}`;
-  }
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday =
-    date.getDate() === yesterday.getDate() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getFullYear() === yesterday.getFullYear();
-
-  if (isYesterday) {
-    return `last seen yesterday at ${timeString}`;
-  }
-
-  const isCurrentYear = date.getFullYear() === now.getFullYear();
-  if (isCurrentYear) {
-    const month = date.toLocaleDateString([], { month: 'short' });
-    const day = date.getDate();
-    return `last seen ${day} ${month} at ${timeString}`;
-  }
-
-  const month = date.toLocaleDateString([], { month: 'short' });
-  const day = date.getDate();
-  const year = date.getFullYear();
-  return `last seen ${day} ${month} ${year} at ${timeString}`;
-};
 
 export const renderStatusIcon = (
   status?: 'sent' | 'delivered' | 'seen' | string,
@@ -200,6 +154,7 @@ export default function ChatScreen() {
   const currentUserId = user?.id || (user as { _id?: string })?._id || '';
 
   const { pinnedIds, favoriteIds, togglePin, toggleFavorite } = useChatStore();
+  const startOutgoingCall = useCallStore((s) => s.startOutgoingCall);
 
   const params = useLocalSearchParams<{
     userId?: string;
@@ -578,6 +533,16 @@ export default function ChatScreen() {
     const unsubscribeConnect = onSocketConnect(() => {
       if (isMounted) {
         requestUserStatus(contactId);
+        markMessagesSeen(contactId);
+        fetchUserStatus(contactId, token)
+          .then((res) => {
+            if (!isMounted) return;
+            if (res.success && res.data) {
+              setIsContactOnline(Boolean(res.data.isOnline));
+              setContactLastSeen(res.data.lastSeen);
+            }
+          })
+          .catch(() => {});
       }
     });
 
@@ -655,6 +620,8 @@ export default function ChatScreen() {
       setMessages((previousMessages) =>
         previousMessages.map((msg) => {
           const mId = msg._id || msg.id;
+          // Never downgrade a message that is already "seen"
+          if (msg.status === 'seen') return msg;
 
           if (update.messageId && mId === update.messageId) {
             return { ...msg, status: update.status };
@@ -667,8 +634,7 @@ export default function ChatScreen() {
           if (
             update.status === 'seen' &&
             update.receiverId === contactId &&
-            msg.senderId === currentUserId &&
-            msg.status !== 'seen'
+            msg.senderId === currentUserId
           ) {
             return { ...msg, status: 'seen' };
           }
@@ -691,12 +657,18 @@ export default function ChatScreen() {
             m.senderId === savedMsg.senderId;
 
           if (matchesTempId || matchesFallback) {
+            const preservedStatus =
+              m.status === 'seen'
+                ? 'seen'
+                : m.status === 'delivered' && savedMsg.status === 'sent'
+                ? 'delivered'
+                : savedMsg.status || 'sent';
             return {
               ...m,
               ...savedMsg,
               _id: savedMsg._id || savedMsg.id,
               id: savedMsg._id || savedMsg.id,
-              status: savedMsg.status || 'sent',
+              status: preservedStatus,
               isUploading: false,
             };
           }
@@ -1529,11 +1501,12 @@ export default function ChatScreen() {
         <View
           style={[
             styles.header,
+            shadows.soft,
             {
-              backgroundColor: colors.bg.glass,
+              backgroundColor: colors.bg.glassStrong,
               borderBottomColor: colors.border.subtle,
               paddingHorizontal: spacing.md,
-              paddingVertical: spacing.sm + 2,
+              paddingVertical: spacing.sm + 3,
               gap: spacing.sm + 2,
             },
           ]}
@@ -1610,13 +1583,37 @@ export default function ChatScreen() {
             <IconButton
               icon={<Video size={17} color={colors.text.primary} />}
               size={36}
-              onPress={() => showToast(`Video call with ${contactName} starting soon`)}
+              onPress={() => {
+                if (!contactId) return;
+                startOutgoingCall(
+                  {
+                    id: contactId,
+                    fullName: contactName,
+                    name: contactName,
+                    userId: contactHandle,
+                    avatarUrl: contactAvatar,
+                  },
+                  'video',
+                );
+              }}
               accessibilityLabel="Video call"
             />
             <IconButton
               icon={<Phone size={17} color={colors.text.primary} />}
               size={36}
-              onPress={() => showToast(`Voice call with ${contactName} starting soon`)}
+              onPress={() => {
+                if (!contactId) return;
+                startOutgoingCall(
+                  {
+                    id: contactId,
+                    fullName: contactName,
+                    name: contactName,
+                    userId: contactHandle,
+                    avatarUrl: contactAvatar,
+                  },
+                  'voice',
+                );
+              }}
               accessibilityLabel="Voice call"
             />
             <IconButton
@@ -1988,11 +1985,11 @@ export default function ChatScreen() {
                 shadows.soft,
                 {
                   backgroundColor: colors.bg.glassStrong,
-                  borderColor: colors.border.subtle,
+                  borderColor: colors.border.medium,
                   borderRadius: radius.xl,
                   paddingLeft: spacing.sm,
                   paddingRight: spacing.sm,
-                  paddingVertical: spacing.xs,
+                  paddingVertical: spacing.xs + 1,
                 },
               ]}
             >

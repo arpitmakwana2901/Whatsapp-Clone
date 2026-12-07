@@ -39,6 +39,7 @@ const getAllUsers = async (req, res) => {
         fullName: u.fullName || u.name,
         userId: u.userId,
         email: u.email,
+        mobileNumber: u.mobileNumber || null,
         avatarUrl: u.avatarUrl || null,
         about: u.about || "Hey there! I am using TAVRA.",
         showLastSeen,
@@ -81,7 +82,7 @@ const getUserStatus = async (req, res) => {
 
     const user = await UserModel.findById(
       id,
-      "isOnline lastSeen fullName userId email avatarUrl about showLastSeen"
+      "isOnline lastSeen fullName userId email mobileNumber avatarUrl about showLastSeen"
     );
     if (!user) {
       return res.status(404).json({
@@ -106,6 +107,7 @@ const getUserStatus = async (req, res) => {
         fullName: user.fullName || user.name,
         name: user.fullName || user.name,
         email: user.email,
+        mobileNumber: user.mobileNumber || null,
         avatarUrl: user.avatarUrl || null,
         about: user.about || "Hey there! I am using TAVRA.",
         showLastSeen,

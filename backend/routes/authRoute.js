@@ -51,7 +51,7 @@ authRoute.post("/verify-email", authLimiter, verifyEmail);
 // 3. POST /auth/resend-otp
 authRoute.post("/resend-otp", resendLimiter, resendOtp);
 
-// 4. POST /auth/login (login with User ID and Password)
+// 4. POST /auth/login (login with User ID or Mobile Number and Password)
 authRoute.post("/login", authLimiter, login);
 
 // 5. GET /auth/me (authenticated user profile)

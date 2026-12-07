@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
@@ -18,11 +19,14 @@ import {
   Archive,
   ArrowLeft,
   BellOff,
+  Clock,
   MessageSquarePlus,
+  Phone,
   Pin,
   Search,
   Sparkles,
   Star,
+  User,
   Users,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -34,6 +38,7 @@ import {
   fetchConversationsSummary,
   ConversationSummary,
   getMessagePreviewLabel,
+  resolveMediaUrl,
 } from '@/services/messageService';
 import {
   onUserStatus,
@@ -60,8 +65,11 @@ import { logUserActivity } from '@/utils/activityLogger';
 export default function ChatsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
-  const { user, token, isLoading: isAuthLoading } = useAuth();
+  const { colors, isDark, radius, shadows, spacing, typography } = useAuroraTheme();
+  const { user, token, isLoading: isAuthLoading, refreshUser } = useAuth();
+  const callHistoryButtonPress = useAuroraPress(0.92, 0.85);
+  const profileButtonPress = useAuroraPress(0.92, 0.85);
+  const [headerAvatarFailedUri, setHeaderAvatarFailedUri] = useState<string | null>(null);
 
   const {
     activeFilter,
@@ -170,8 +178,9 @@ export default function ChatsScreen() {
     useCallback(() => {
       if (token) {
         loadData();
+        refreshUser();
       }
-    }, [loadData, token]),
+    }, [loadData, refreshUser, token]),
   );
 
   useEffect(() => {
@@ -267,19 +276,26 @@ export default function ChatsScreen() {
     });
 
     const unsubscribeStatus = onMessageStatusUpdate((update) => {
-      if (update.status === 'seen' && update.receiverId) {
-        setConversationsMap((prev) => {
-          const existing = prev[update.receiverId!];
-          if (!existing) return prev;
-          return {
-            ...prev,
-            [update.receiverId!]: {
-              ...existing,
-              lastMessageStatus: 'seen',
-            },
-          };
-        });
+      const targetId = update.receiverId;
+      if (!targetId || (update.status !== 'delivered' && update.status !== 'seen')) {
+        return;
       }
+
+      setConversationsMap((prev) => {
+        const existing = prev[targetId];
+        if (!existing) return prev;
+        // Never downgrade a message that is already marked "seen"
+        if (existing.lastMessageStatus === 'seen' && update.status === 'delivered') {
+          return prev;
+        }
+        return {
+          ...prev,
+          [targetId]: {
+            ...existing,
+            lastMessageStatus: update.status,
+          },
+        };
+      });
     });
 
     return () => {
@@ -537,6 +553,11 @@ export default function ChatsScreen() {
     return <Redirect href={'/login' as any} />;
   }
 
+  const resolvedProfileAvatar = resolveMediaUrl(user?.avatarUrl);
+  const showHeaderProfileImage = Boolean(
+    resolvedProfileAvatar && headerAvatarFailedUri !== resolvedProfileAvatar,
+  );
+
   return (
     <SafeAreaView
       style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
@@ -544,24 +565,177 @@ export default function ChatsScreen() {
     >
       <AuroraBackground />
 
-      {/* Clean Dynamic Header (Chats / Unread / Groups / Favourites) */}
+      {/* Clean Dynamic Header (Chats / Unread / Groups / Favourites) + Round Profile Button */}
       <View
         style={[
           styles.headerBar,
           {
             paddingHorizontal: spacing.xl,
             paddingTop: spacing.md,
-            paddingBottom: spacing.sm + 2,
+            paddingBottom: spacing.sm + 4,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: colors.border.subtle,
+            marginBottom: spacing.sm,
           },
         ]}
       >
-        <Animated.Text
-          key={activeFilter}
-          entering={FadeIn.duration(180)}
-          style={[typography.display, { color: colors.text.primary }]}
-        >
-          {activeFilter}
-        </Animated.Text>
+        <View style={styles.headerTitleCol}>
+          <Animated.Text
+            key={activeFilter}
+            entering={FadeIn.duration(180)}
+            style={[typography.display, { color: colors.text.primary }]}
+          >
+            {activeFilter}
+          </Animated.Text>
+          <View style={styles.headerSubtitleRow}>
+            <View
+              style={[
+                styles.headerStatusDot,
+                { backgroundColor: colors.accent.secondary },
+              ]}
+            />
+            <Text
+              style={[
+                typography.micro,
+                { color: colors.text.muted, letterSpacing: 0.4 },
+              ]}
+            >
+              TAVRA • {users.length} {users.length === 1 ? 'contact' : 'contacts'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.headerActions}>
+          <Animated.View style={callHistoryButtonPress.animatedStyle}>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                logUserActivity('NAV', 'Tapped header call history button');
+                router.push('/calls' as any);
+              }}
+              onPressIn={callHistoryButtonPress.onPressIn}
+              onPressOut={callHistoryButtonPress.onPressOut}
+              hitSlop={8}
+              accessibilityLabel="Open call history"
+              accessibilityRole="button"
+              style={styles.callHistoryWrap}
+            >
+              <LinearGradient
+                colors={
+                  isDark
+                    ? ['rgba(0, 217, 192, 0.55)', 'rgba(108, 92, 231, 0.5)']
+                    : ['rgba(0, 184, 163, 0.45)', 'rgba(108, 92, 231, 0.4)']
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[
+                  styles.callHistoryRing,
+                  shadows.soft,
+                  { borderRadius: radius.full },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.callHistoryOrb,
+                    {
+                      backgroundColor: isDark ? '#121B2E' : '#F4F7FC',
+                      borderRadius: radius.full,
+                    },
+                  ]}
+                >
+                  <Phone
+                    size={15}
+                    color={colors.accent.secondary}
+                    strokeWidth={2.2}
+                  />
+                </View>
+              </LinearGradient>
+              <View
+                style={[
+                  styles.callHistoryBadge,
+                  {
+                    backgroundColor: colors.accent.primary,
+                    borderColor: colors.bg.primary,
+                    borderRadius: radius.full,
+                  },
+                ]}
+              >
+                <Clock
+                  size={8}
+                  color={colors.text.onAccent}
+                  strokeWidth={2.6}
+                />
+              </View>
+            </Pressable>
+          </Animated.View>
+
+          <Animated.View style={profileButtonPress.animatedStyle}>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                logUserActivity('NAV', 'Tapped header profile avatar');
+                router.push('/profile' as any);
+              }}
+              onPressIn={profileButtonPress.onPressIn}
+              onPressOut={profileButtonPress.onPressOut}
+              hitSlop={8}
+              accessibilityLabel="Open profile"
+              accessibilityRole="button"
+            >
+              <LinearGradient
+                colors={colors.accent.ringGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[
+                  styles.profileAvatarRing,
+                  shadows.soft,
+                  { borderRadius: radius.full },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.profileAvatarInner,
+                    {
+                      backgroundColor: isDark
+                        ? colors.bg.secondary
+                        : colors.bg.primary,
+                      borderColor: colors.bg.primary,
+                      borderRadius: radius.full,
+                    },
+                  ]}
+                >
+                  {showHeaderProfileImage && resolvedProfileAvatar ? (
+                    <Image
+                      source={{ uri: resolvedProfileAvatar }}
+                      style={styles.profileAvatarImage}
+                      contentFit="cover"
+                      transition={150}
+                      onError={() => {
+                        setHeaderAvatarFailedUri(resolvedProfileAvatar);
+                      }}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.profileAvatarFallback,
+                        {
+                          backgroundColor: colors.accent.primarySoft,
+                          borderRadius: radius.full,
+                        },
+                      ]}
+                    >
+                      <User
+                        size={22}
+                        color={colors.accent.primary}
+                        strokeWidth={2.2}
+                      />
+                    </View>
+                  )}
+                </View>
+              </LinearGradient>
+            </Pressable>
+          </Animated.View>
+        </View>
       </View>
 
       {/* Filter Chips */}
@@ -1127,6 +1301,77 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
+  },
+  headerTitleCol: {
+    flex: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  callHistoryWrap: {
+    position: 'relative',
+  },
+  callHistoryRing: {
+    width: 38,
+    height: 38,
+    padding: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callHistoryOrb: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callHistoryBadge: {
+    position: 'absolute',
+    right: -1,
+    bottom: -1,
+    width: 15,
+    height: 15,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerSubtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  headerStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  profileAvatarRing: {
+    width: 48,
+    height: 48,
+    padding: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileAvatarInner: {
+    width: 44,
+    height: 44,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileAvatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  profileAvatarFallback: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sectionHeader: {
     flexDirection: 'row',
