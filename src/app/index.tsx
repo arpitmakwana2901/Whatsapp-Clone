@@ -1,8 +1,9 @@
 // src/app/index.tsx
-// Chats Tab Screen - Aurora UI with real-time backend users, conversations summary, typing & unread badges
+// Home / Chats Screen - Clean commercial messaging layout with real-time Socket.IO & unread badges
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   RefreshControl,
@@ -18,40 +19,61 @@ import {
   Archive,
   ArrowLeft,
   BellOff,
+  CheckCheck,
+  CheckSquare,
   MessageSquarePlus,
+  MoreHorizontal,
   Pin,
+  Plus,
   Search,
   Sparkles,
   Star,
+  Trash2,
   Users,
+  WifiOff,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeInDown,
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { useAuth } from '@/context/AuthContext';
 import { fetchAllUsers, UserItem } from '@/services/userService';
 import {
-  fetchConversationsSummary,
   ConversationSummary,
+  deleteSelectedChats,
+  fetchConversationsSummary,
   getMessagePreviewLabel,
+  markAllChatsRead,
 } from '@/services/messageService';
 import {
+  onMessageSent,
+  onMessageStatusUpdate,
+  onReceiveMessage,
+  onSocketConnect,
+  onUserProfileUpdated,
   onUserStatus,
   onUserTyping,
-  onUserProfileUpdated,
-  onSocketConnect,
-  onReceiveMessage,
-  onMessageStatusUpdate,
 } from '@/services/socketService';
 import { useChatStore } from '@/store/useChatStore';
+import { useToastStore } from '@/store/useToastStore';
 import { useAuroraPress } from '@/hooks/useAuroraPress';
 import { useAuroraTheme } from '@/theme';
 import { ChatListRow } from '@/types/chat';
 import { AuroraBackground } from '@/components/ui/AuroraBackground';
 import { Avatar } from '@/components/ui/Avatar';
 import { ChatListItem } from '@/components/ui/ChatListItem';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChips } from '@/components/ui/FilterChips';
-import { GradientButton } from '@/components/ui/GradientButton';
 import { IconButton } from '@/components/ui/IconButton';
 import { SearchBar } from '@/components/ui/SearchBar';
 import { SkeletonShimmer } from '@/components/ui/SkeletonShimmer';
@@ -60,8 +82,55 @@ import { logUserActivity } from '@/utils/activityLogger';
 export default function ChatsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
+  const { colors, isDark, radius, shadows, spacing, typography } =
+    useAuroraTheme();
   const { user, token, isLoading: isAuthLoading } = useAuth();
+  const plusBtnPress = useAuroraPress(0.92, 0.85);
+  const moreBtnPress = useAuroraPress(0.92, 0.85);
+  const aiFabPress = useAuroraPress(0.92, 0.85);
+  const fabPress = useAuroraPress(0.93, 0.9);
+  const showToast = useToastStore((s) => s.showToast);
+  const aiExpandProgress = useSharedValue(0);
+
+  useEffect(() => {
+    aiExpandProgress.value = withRepeat(
+      withSequence(
+        withDelay(
+          2000,
+          withTiming(1, {
+            duration: 700,
+            easing: Easing.out(Easing.cubic),
+          }),
+        ),
+        withDelay(
+          1600,
+          withTiming(0, {
+            duration: 700,
+            easing: Easing.inOut(Easing.cubic),
+          }),
+        ),
+      ),
+      -1,
+      false,
+    );
+
+    return () => {
+      cancelAnimation(aiExpandProgress);
+    };
+  }, [aiExpandProgress]);
+
+  const aiPillAnimatedStyle = useAnimatedStyle(() => ({
+    width: interpolate(aiExpandProgress.value, [0, 1], [46, 170]),
+  }));
+
+  const aiTextAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(aiExpandProgress.value, [0.15, 0.75, 1], [0, 0.9, 1]),
+    transform: [
+      {
+        translateX: interpolate(aiExpandProgress.value, [0, 1], [24, 0]),
+      },
+    ],
+  }));
 
   const {
     activeFilter,
@@ -73,15 +142,16 @@ export default function ChatsScreen() {
     hiddenIds,
     setActiveFilter,
     setSearchQuery,
+    setTotalUnreadCount,
     togglePin,
     toggleArchive,
     toggleMute,
     toggleFavorite,
     hideChat,
+    hideChats,
     restoreHiddenChat,
   } = useChatStore();
 
-  // State for users list, conversations summary, and statuses (existing backend logic preserved)
   const [users, setUsers] = useState<UserItem[]>([]);
   const [conversationsMap, setConversationsMap] = useState<
     Record<string, ConversationSummary>
@@ -93,14 +163,20 @@ export default function ChatsScreen() {
   const [quickActionUser, setQuickActionUser] = useState<UserItem | null>(null);
   const [groupNotice, setGroupNotice] = useState<string | null>(null);
 
-  // State for "Start New Chat" modal & live search
   const [isNewChatModalVisible, setIsNewChatModalVisible] =
     useState<boolean>(false);
   const [newChatSearchQuery, setNewChatSearchQuery] = useState<string>('');
+  const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState<boolean>(false);
+  const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
+  const [selectedChatIds, setSelectedChatIds] = useState<string[]>([]);
+  const [isDeleteConfirmVisible, setIsDeleteConfirmVisible] =
+    useState<boolean>(false);
+  const [isBulkActionLoading, setIsBulkActionLoading] =
+    useState<boolean>(false);
 
-  const fabPress = useAuroraPress(0.94, 0.9);
+  const currentUserId = user?.id;
+  const currentUserEmail = user?.email;
 
-  // Function to load users and conversation summaries in parallel from backend APIs
   const loadData = useCallback(async () => {
     setErrorMessage('');
     logUserActivity(
@@ -115,17 +191,21 @@ export default function ChatsScreen() {
 
       if (usersResponse.success && Array.isArray(usersResponse.data)) {
         const filteredUsers = usersResponse.data.filter((item) => {
-          const isSameId = user?.id && item._id === user.id;
+          const isSameId = currentUserId && item._id === currentUserId;
           const isSameEmail =
-            user?.email &&
-            item.email.toLowerCase() === user.email.toLowerCase();
+            Boolean(currentUserEmail && item.email) &&
+            item.email?.toLowerCase() === currentUserEmail!.toLowerCase();
           return !isSameId && !isSameEmail;
         });
 
-        logUserActivity('SYSTEM', 'Users and conversations loaded successfully', {
-          totalRegistered: usersResponse.data.length,
-          availableContactsCount: filteredUsers.length,
-        });
+        logUserActivity(
+          'SYSTEM',
+          'Users and conversations loaded successfully',
+          {
+            totalRegistered: usersResponse.data.length,
+            availableContactsCount: filteredUsers.length,
+          },
+        );
         setUsers(filteredUsers);
       } else {
         const fetchErr =
@@ -152,20 +232,16 @@ export default function ChatsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [token, user]);
+  }, [token, currentUserId, currentUserEmail]);
 
-  // Fetch users when screen loads or token changes
   useEffect(() => {
     if (token) {
       logUserActivity('NAV', 'Viewing Chats tab (Home)', {
         currentUser: user?.email,
       });
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      loadData();
     }
-  }, [loadData, token, user?.email]);
+  }, [token, user?.email]);
 
-  // Refresh contacts & avatars whenever returning to Chats tab or reconnecting socket
   useFocusEffect(
     useCallback(() => {
       if (token) {
@@ -184,7 +260,6 @@ export default function ChatsScreen() {
     };
   }, [loadData, token]);
 
-  // Real-time listener for contact online / offline updates
   useEffect(() => {
     if (!token) return;
 
@@ -227,7 +302,6 @@ export default function ChatsScreen() {
     };
   }, [token]);
 
-  // Real-time listener for typing indicator events from contacts
   useEffect(() => {
     if (!token) return;
 
@@ -243,7 +317,6 @@ export default function ChatsScreen() {
     };
   }, [token]);
 
-  // Real-time listener for incoming messages to increment unread count & update last message
   useEffect(() => {
     if (!token) return;
 
@@ -256,6 +329,7 @@ export default function ChatsScreen() {
           ...prev,
           [senderId]: {
             contactId: senderId,
+            lastMessageId: message._id || message.id,
             unreadCount: (existing?.unreadCount || 0) + 1,
             lastMessage: getMessagePreviewLabel(message),
             lastMessageAt: message.createdAt,
@@ -266,43 +340,115 @@ export default function ChatsScreen() {
       });
     });
 
+    const unsubscribeSent = onMessageSent((savedMsg) => {
+      if (currentUserId && savedMsg.senderId !== currentUserId) return;
+      const targetId = savedMsg.receiverId;
+      if (!targetId) return;
+
+      restoreHiddenChat(targetId);
+      setConversationsMap((prev) => ({
+        ...prev,
+        [targetId]: {
+          contactId: targetId,
+          lastMessageId: savedMsg._id || savedMsg.id,
+          unreadCount: 0,
+          lastMessage: getMessagePreviewLabel(savedMsg),
+          lastMessageAt: savedMsg.createdAt,
+          lastMessageStatus: savedMsg.status || 'sent',
+          isOutgoing: true,
+        },
+      }));
+    });
+
     const unsubscribeStatus = onMessageStatusUpdate((update) => {
-      if (update.status === 'seen' && update.receiverId) {
-        setConversationsMap((prev) => {
-          const existing = prev[update.receiverId!];
-          if (!existing) return prev;
-          return {
-            ...prev,
-            [update.receiverId!]: {
-              ...existing,
-              lastMessageStatus: 'seen',
-            },
-          };
-        });
+      if (update.senderId && currentUserId && update.senderId !== currentUserId) {
+        return;
       }
+
+      const targetId = update.receiverId;
+      if (
+        !targetId ||
+        (update.status !== 'delivered' && update.status !== 'seen')
+      ) {
+        return;
+      }
+
+      setConversationsMap((prev) => {
+        const existing = prev[targetId];
+        if (!existing || !existing.isOutgoing) return prev;
+
+        if (
+          existing.lastMessageId &&
+          update.messageId &&
+          update.messageId !== existing.lastMessageId
+        ) {
+          return prev;
+        }
+        if (
+          existing.lastMessageId &&
+          Array.isArray(update.messageIds) &&
+          update.messageIds.length > 0 &&
+          !update.messageIds.includes(existing.lastMessageId)
+        ) {
+          return prev;
+        }
+
+        if (
+          existing.lastMessageStatus === 'seen' &&
+          update.status === 'delivered'
+        ) {
+          return prev;
+        }
+
+        logUserActivity('CHAT', `[TICK] Updated chat list tick for contact=${targetId} -> "${update.status}"`, {
+          lastMessageId: existing.lastMessageId || null,
+        });
+        return {
+          ...prev,
+          [targetId]: {
+            ...existing,
+            lastMessageStatus: update.status,
+          },
+        };
+      });
     });
 
     return () => {
       unsubscribeReceive();
+      unsubscribeSent();
       unsubscribeStatus();
     };
-  }, [restoreHiddenChat, token]);
+  }, [currentUserId, restoreHiddenChat, token]);
 
-  // Pull-to-refresh handler
+  // Sync unread count to the Chats tab badge
+  useEffect(() => {
+    let unreadChats = 0;
+    for (const u of users) {
+      if (hiddenIds.includes(u._id) || archivedIds.includes(u._id)) continue;
+      if ((conversationsMap[u._id]?.unreadCount || 0) > 0) {
+        unreadChats += 1;
+      }
+    }
+    setTotalUnreadCount(unreadChats);
+  }, [archivedIds, conversationsMap, hiddenIds, setTotalUnreadCount, users]);
+
   const handleRefresh = () => {
     logUserActivity('INTERACTION', 'User pulled to refresh contact list');
     setRefreshing(true);
     loadData();
   };
 
-  // Navigate to individual chat screen & clear local unread count
   const handleOpenChat = useCallback(
     (selectedUser: UserItem) => {
-      logUserActivity('INTERACTION', `User opened chat with "${selectedUser.name}"`, {
-        contactId: selectedUser._id,
-        name: selectedUser.name,
-        email: selectedUser.email,
-      });
+      logUserActivity(
+        'INTERACTION',
+        `User opened chat with "${selectedUser.name}"`,
+        {
+          contactId: selectedUser._id,
+          name: selectedUser.name,
+          email: selectedUser.email,
+        },
+      );
 
       restoreHiddenChat(selectedUser._id);
 
@@ -335,7 +481,6 @@ export default function ChatsScreen() {
     [restoreHiddenChat, router],
   );
 
-  // Build filtered & sectioned chat rows (PINNED + RECENT)
   const listRows = useMemo<ChatListRow[]>(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -405,12 +550,14 @@ export default function ChatsScreen() {
     }
 
     if (recentList.length > 0) {
-      rows.push({
-        type: 'header',
-        id: 'header-recent',
-        title: 'RECENT',
-        count: recentList.length,
-      });
+      if (pinnedList.length > 0) {
+        rows.push({
+          type: 'header',
+          id: 'header-recent',
+          title: 'ALL CHATS',
+          count: recentList.length,
+        });
+      }
       for (const u of recentList) {
         rows.push({
           type: 'chat',
@@ -440,7 +587,6 @@ export default function ChatsScreen() {
     users,
   ]);
 
-  // Live search filtering for the "Start New Chat" modal directory
   const filteredDirectoryUsers = useMemo(() => {
     const q = newChatSearchQuery.trim().toLowerCase();
     if (!q) return users;
@@ -472,6 +618,115 @@ export default function ChatsScreen() {
     [hideChat],
   );
 
+  const visibleChatUserIds = useMemo(
+    () =>
+      listRows
+        .filter(
+          (row): row is Extract<ChatListRow, { type: 'chat' }> =>
+            row.type === 'chat',
+        )
+        .map((row) => row.user._id),
+    [listRows],
+  );
+
+  const handleToggleSelectChat = useCallback((chatId: string) => {
+    setSelectedChatIds((prev) =>
+      prev.includes(chatId)
+        ? prev.filter((id) => id !== chatId)
+        : [...prev, chatId],
+    );
+  }, []);
+
+  const handleExitSelectionMode = useCallback(() => {
+    setIsSelectionMode(false);
+    setSelectedChatIds([]);
+    setIsDeleteConfirmVisible(false);
+  }, []);
+
+  const handleSelectAllChats = useCallback(() => {
+    Haptics.selectionAsync().catch(() => {});
+    setIsHeaderMenuOpen(false);
+    if (visibleChatUserIds.length === 0) {
+      showToast({
+        title: 'No chats available',
+        subtitle: 'There are no chats to select.',
+        variant: 'info',
+      });
+      return;
+    }
+    setIsSelectionMode(true);
+    setSelectedChatIds(visibleChatUserIds);
+  }, [showToast, visibleChatUserIds]);
+
+  const handleReadAllChats = useCallback(async () => {
+    Haptics.selectionAsync().catch(() => {});
+    setIsHeaderMenuOpen(false);
+    const res = await markAllChatsRead(token);
+    if (res.success) {
+      setConversationsMap((prev) => {
+        const next: Record<string, ConversationSummary> = {};
+        for (const [k, conv] of Object.entries(prev)) {
+          next[k] = { ...conv, unreadCount: 0 };
+        }
+        return next;
+      });
+      setTotalUnreadCount(0);
+      showToast({
+        title: 'All chats marked as read',
+        variant: 'success',
+      });
+    } else {
+      showToast({
+        title: 'Could not mark all read',
+        subtitle: res.message,
+        variant: 'error',
+      });
+    }
+  }, [setTotalUnreadCount, showToast, token]);
+
+  const handleConfirmDeleteSelectedChats = useCallback(async () => {
+    if (selectedChatIds.length === 0 || isBulkActionLoading) return;
+    setIsBulkActionLoading(true);
+    const idsToDelete = [...selectedChatIds];
+    try {
+      const res = await deleteSelectedChats(idsToDelete, token);
+      if (res.success) {
+        setConversationsMap((prev) => {
+          const next = { ...prev };
+          for (const id of idsToDelete) {
+            delete next[id];
+          }
+          return next;
+        });
+        hideChats(idsToDelete);
+        Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Success,
+        ).catch(() => {});
+        showToast({
+          title: 'Chats deleted',
+          subtitle: `${idsToDelete.length} ${idsToDelete.length === 1 ? 'chat' : 'chats'} deleted successfully.`,
+          variant: 'success',
+        });
+        handleExitSelectionMode();
+      } else {
+        showToast({
+          title: 'Delete failed',
+          subtitle: res.message,
+          variant: 'error',
+        });
+      }
+    } finally {
+      setIsBulkActionLoading(false);
+    }
+  }, [
+    handleExitSelectionMode,
+    hideChats,
+    isBulkActionLoading,
+    selectedChatIds,
+    showToast,
+    token,
+  ]);
+
   const renderChatRow = useCallback(
     ({ item }: { item: ChatListRow }) => {
       if (item.type === 'header') {
@@ -480,9 +735,9 @@ export default function ChatsScreen() {
             style={[
               styles.sectionHeader,
               {
-                paddingHorizontal: spacing.xl,
-                paddingTop: spacing.md,
-                paddingBottom: spacing.xs + 2,
+                backgroundColor: colors.bg.primary,
+                paddingHorizontal: spacing.lg,
+                paddingVertical: spacing.sm,
               },
             ]}
           >
@@ -490,13 +745,16 @@ export default function ChatsScreen() {
               style={[
                 typography.micro,
                 {
-                  color: colors.text.muted,
-                  letterSpacing: 1.5,
+                  color: colors.text.secondary,
+                  letterSpacing: 1.1,
                   fontWeight: '700',
                 },
               ]}
             >
               {item.title}
+            </Text>
+            <Text style={[typography.micro, { color: colors.text.muted }]}>
+              {item.count}
             </Text>
           </View>
         );
@@ -510,7 +768,10 @@ export default function ChatsScreen() {
           isPinned={item.isPinned}
           isMuted={item.isMuted}
           isFavorite={item.isFavorite}
+          selectionMode={isSelectionMode}
+          isSelected={selectedChatIds.includes(item.user._id)}
           onPress={handleOpenChat}
+          onToggleSelect={handleToggleSelectChat}
           onLongPress={(u) => setQuickActionUser(u)}
           onArchive={handleArchiveChat}
           onDelete={handleDeleteChat}
@@ -518,13 +779,17 @@ export default function ChatsScreen() {
       );
     },
     [
+      colors.bg.primary,
       colors.text.muted,
+      colors.text.secondary,
       handleArchiveChat,
       handleDeleteChat,
       handleOpenChat,
-      spacing.md,
-      spacing.xl,
-      spacing.xs,
+      handleToggleSelectChat,
+      isSelectionMode,
+      selectedChatIds,
+      spacing.lg,
+      spacing.sm,
       typography.micro,
     ],
   );
@@ -534,7 +799,7 @@ export default function ChatsScreen() {
   }
 
   if (!token) {
-    return <Redirect href={'/login' as any} />;
+    return <Redirect href={'/register' as any} />;
   }
 
   return (
@@ -542,44 +807,178 @@ export default function ChatsScreen() {
       style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
       edges={['top', 'left', 'right']}
     >
-      <AuroraBackground />
-
-      {/* Clean Dynamic Header (Chats / Unread / Groups / Favourites) */}
+      {/* Clean Apple WhatsApp Style Header (Left 3-dot menu, Right green + button, TAVRA title below) */}
       <View
         style={[
           styles.headerBar,
           {
-            paddingHorizontal: spacing.xl,
-            paddingTop: spacing.md,
-            paddingBottom: spacing.sm + 2,
+            backgroundColor: colors.bg.primary,
+            paddingHorizontal: spacing.lg,
+            paddingTop: spacing.sm,
+            paddingBottom: spacing.xs,
           },
         ]}
       >
-        <Animated.Text
-          key={activeFilter}
-          entering={FadeIn.duration(180)}
-          style={[typography.display, { color: colors.text.primary }]}
-        >
-          {activeFilter}
-        </Animated.Text>
+        <View style={styles.brandGroup}>
+          {isSelectionMode ? (
+            <Pressable
+              onPress={handleExitSelectionMode}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.headerTextBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  typography.bodySemiBold,
+                  { color: isDark ? colors.text.primary : colors.accent.primary },
+                ]}
+              >
+                Cancel
+              </Text>
+            </Pressable>
+          ) : (
+            <Animated.View style={moreBtnPress.animatedStyle}>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setIsHeaderMenuOpen(true);
+                }}
+                onPressIn={moreBtnPress.onPressIn}
+                onPressOut={moreBtnPress.onPressOut}
+                hitSlop={8}
+                accessibilityLabel="Chat options menu"
+                accessibilityRole="button"
+                style={[
+                  styles.headerIconBtn,
+                  {
+                    backgroundColor: colors.bg.tertiary,
+                    borderRadius: radius.full,
+                  },
+                ]}
+              >
+                <MoreHorizontal
+                  size={20}
+                  color={colors.icon.primary}
+                  strokeWidth={2.2}
+                />
+              </Pressable>
+            </Animated.View>
+          )}
+        </View>
+
+        <View style={styles.headerActions}>
+          {isSelectionMode ? (
+            <Pressable
+              onPress={() => {
+                if (selectedChatIds.length === visibleChatUserIds.length) {
+                  setSelectedChatIds([]);
+                } else {
+                  setSelectedChatIds(visibleChatUserIds);
+                }
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.headerTextBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  typography.caption,
+                  {
+                    color: isDark ? colors.text.primary : colors.accent.primary,
+                    fontWeight: '700',
+                  },
+                ]}
+              >
+                {selectedChatIds.length === visibleChatUserIds.length
+                  ? 'Deselect All'
+                  : 'Select All'}
+              </Text>
+            </Pressable>
+          ) : (
+            <Animated.View style={plusBtnPress.animatedStyle}>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  logUserActivity('NAV', 'Tapped header add contact button');
+                  router.push('/contacts' as any);
+                }}
+                onPressIn={plusBtnPress.onPressIn}
+                onPressOut={plusBtnPress.onPressOut}
+                hitSlop={8}
+                accessibilityLabel="Open contacts"
+                accessibilityRole="button"
+                style={[
+                  styles.headerIconBtn,
+                  {
+                    backgroundColor: colors.accent.primary,
+                    borderRadius: radius.full,
+                    width: 32,
+                    height: 32,
+                  },
+                ]}
+              >
+                <Plus size={19} color="#FFFFFF" strokeWidth={2.5} />
+              </Pressable>
+            </Animated.View>
+          )}
+        </View>
       </View>
 
-      {/* Filter Chips */}
-      <View style={{ marginBottom: spacing.xs + 2 }}>
+      {/* Large Title Below Header */}
+      <View
+        style={{
+          backgroundColor: colors.bg.primary,
+          paddingHorizontal: spacing.lg,
+          paddingTop: 2,
+          paddingBottom: spacing.xs + 2,
+        }}
+      >
+        <Text
+          style={[
+            typography.display,
+            {
+              color: colors.text.primary,
+              fontSize: 32,
+              lineHeight: 38,
+              fontWeight: '700',
+              letterSpacing: -0.6,
+            },
+          ]}
+        >
+          {isSelectionMode
+            ? `${selectedChatIds.length} Selected`
+            : activeFilter}
+        </Text>
+      </View>
+
+      {/* Search + Filter Bar Container */}
+      <View
+        style={[
+          styles.searchSection,
+          {
+            backgroundColor: colors.bg.primary,
+            borderBottomColor: colors.border.subtle,
+            paddingBottom: spacing.xs + 2,
+          },
+        ]}
+      >
+        <Animated.View
+          entering={FadeInDown.duration(180)}
+          style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.xs }}
+        >
+          <SearchBar
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search people or messages..."
+          />
+        </Animated.View>
+
         <FilterChips activeFilter={activeFilter} onSelect={setActiveFilter} />
       </View>
-
-      {/* Floating Glassmorphic Search Bar */}
-      <Animated.View
-        entering={FadeInDown.duration(180)}
-        style={{ paddingHorizontal: spacing.xl, marginBottom: spacing.xs }}
-      >
-        <SearchBar
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Search people or messages..."
-        />
-      </Animated.View>
 
       {/* Main Content Area */}
       {loading ? (
@@ -587,176 +986,380 @@ export default function ChatsScreen() {
           <SkeletonShimmer rows={6} />
         </View>
       ) : errorMessage && users.length === 0 ? (
-        <View style={[styles.centered, { paddingHorizontal: spacing.xxl }]}>
-          <LinearGradient
-            colors={[colors.status.errorSoft, colors.bg.tertiary]}
-            style={[
-              styles.emptyOrb,
-              { borderRadius: radius.xl, marginBottom: spacing.lg },
-            ]}
-          >
-            <Sparkles size={32} color={colors.status.error} />
-          </LinearGradient>
-          <Text
-            style={[
-              typography.h2,
-              { color: colors.text.primary, marginBottom: spacing.xs },
-            ]}
-          >
-            Connection hiccup
-          </Text>
-          <Text
-            style={[
-              typography.body,
-              {
-                color: colors.text.secondary,
-                textAlign: 'center',
-                marginBottom: spacing.lg,
-              },
-            ]}
-          >
-            {errorMessage}
-          </Text>
-          <GradientButton label="Retry" compact onPress={loadData} />
-        </View>
+        <EmptyState
+          icon={<WifiOff size={28} color={colors.status.error} />}
+          title="Connection issue"
+          description={errorMessage}
+          actionLabel="Retry"
+          onAction={loadData}
+        />
       ) : (
         <FlashList
           data={listRows}
+          extraData={{ isSelectionMode, selectedChatIds }}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.type}
           renderItem={renderChatRow}
           contentContainerStyle={{
             paddingBottom: Math.max(insets.bottom, spacing.md) + 110,
-            paddingTop: spacing.xs,
           }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={handleRefresh}
-              colors={[colors.accent.primary, colors.accent.secondary]}
-              tintColor={colors.accent.secondary}
+              colors={[colors.accent.primary, colors.accent.bright]}
+              tintColor={colors.accent.primary}
             />
           }
           ListEmptyComponent={() => (
-            <View
-              style={[
-                styles.emptyContainer,
-                {
-                  paddingHorizontal: spacing.xxxl,
-                  paddingVertical: spacing.huge + 16,
-                },
-              ]}
-            >
-              <LinearGradient
-                colors={[
-                  colors.accent.primarySoft,
-                  colors.accent.secondarySoft,
-                ]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[
-                  styles.emptyOrb,
-                  {
-                    borderRadius: radius.xl,
-                    borderColor: colors.border.medium,
-                    marginBottom: spacing.lg,
-                  },
-                ]}
-              >
-                <MessageSquarePlus size={34} color={colors.accent.secondary} />
-              </LinearGradient>
-              <Text
-                style={[
-                  typography.h2,
-                  { color: colors.text.primary, marginBottom: spacing.sm },
-                ]}
-              >
-                {activeFilter === 'Groups'
-                  ? 'No group threads yet'
+            <EmptyState
+              icon={
+                <MessageSquarePlus size={28} color={colors.icon.accent} />
+              }
+              title={
+                activeFilter === 'Groups'
+                  ? 'No group chats yet'
                   : activeFilter !== 'Chats' || searchQuery.trim()
-                  ? 'Nothing matches this view'
-                  : 'Your inbox is sparkling clean'}
-              </Text>
-              <Text
-                style={[
-                  typography.body,
-                  {
-                    color: colors.text.secondary,
-                    textAlign: 'center',
-                    marginBottom: spacing.xl,
-                  },
-                ]}
-              >
-                {activeFilter === 'Groups'
-                  ? 'Create a group space from the New Chat button to collaborate with multiple teammates.'
+                  ? 'No matching chats'
+                  : 'Start your first chat'
+              }
+              description={
+                activeFilter === 'Groups'
+                  ? 'Explore topic spaces in the Communities tab or start a direct chat.'
                   : activeFilter !== 'Chats' || searchQuery.trim()
                   ? 'Try switching filters or clearing your search query.'
-                  : 'Start a real-time conversation by tapping the glowing compose button below.'}
-              </Text>
-              {activeFilter !== 'Chats' || searchQuery.trim() ? (
-                <GradientButton
-                  label="Show All Chats"
-                  compact
-                  onPress={() => {
-                    setActiveFilter('Chats');
-                    setSearchQuery('');
-                  }}
-                />
-              ) : (
-                <GradientButton
-                  label="Start New Chat"
-                  compact
-                  onPress={() => {
-                    setNewChatSearchQuery('');
-                    setIsNewChatModalVisible(true);
-                  }}
-                />
-              )}
-            </View>
+                  : 'Tap the compose button below to message any registered contact.'
+              }
+              actionLabel={
+                activeFilter !== 'Chats' || searchQuery.trim()
+                  ? 'Show All Chats'
+                  : 'Start New Chat'
+              }
+              onAction={() => {
+                if (activeFilter !== 'Chats' || searchQuery.trim()) {
+                  setActiveFilter('Chats');
+                  setSearchQuery('');
+                } else {
+                  setNewChatSearchQuery('');
+                  setIsNewChatModalVisible(true);
+                }
+              }}
+            />
           )}
         />
       )}
 
-      {/* Floating Action Button (FAB) to Start New Chat */}
-      <Animated.View
-        style={[
-          fabPress.animatedStyle,
-          styles.fabWrap,
-          {
-            bottom: Math.max(insets.bottom, spacing.md) + 78,
-            right: spacing.lg,
-          },
-        ]}
+      {/* Dual Stacked Floating Action Buttons OR Selection Delete FAB */}
+      {isSelectionMode ? (
+        selectedChatIds.length > 0 ? (
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.fabWrap,
+              {
+                bottom: Math.max(insets.bottom, 10) + 74,
+                right: spacing.lg,
+              },
+            ]}
+          >
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+                  () => {},
+                );
+                setIsDeleteConfirmVisible(true);
+              }}
+              accessibilityLabel="Delete selected chats"
+              style={({ pressed }) => [
+                styles.fab,
+                shadows.glow,
+                {
+                  backgroundColor: colors.status.error,
+                  borderRadius: radius.lg,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Trash2 size={23} color="#FFFFFF" />
+            </Pressable>
+          </View>
+        ) : null
+      ) : (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.fabWrap,
+            styles.fabStack,
+            {
+              bottom: Math.max(insets.bottom, 10) + 74,
+              right: spacing.lg,
+              gap: spacing.md + 2,
+            },
+          ]}
+        >
+          {/* Glowing Gradient AI Assistant Expandable Pill Button */}
+          <Animated.View style={[aiFabPress.animatedStyle, styles.aiFabWrap]}>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                logUserActivity('INTERACTION', 'Tapped AI Assistant button -> opening /ai-chat');
+                router.push('/ai-chat' as any);
+              }}
+              onPressIn={aiFabPress.onPressIn}
+              onPressOut={aiFabPress.onPressOut}
+              accessibilityLabel="Ask Gemini AI"
+              accessibilityRole="button"
+            >
+              <Animated.View
+                style={[
+                  styles.aiFabShadow,
+                  shadows.glow,
+                  aiPillAnimatedStyle,
+                  { borderRadius: radius.full },
+                ]}
+              >
+                <LinearGradient
+                  colors={['#00D9C0', '#38BDF8', '#7C3AED']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={[styles.aiFabRing, { borderRadius: radius.full }]}
+                >
+                  <View
+                    style={[
+                      styles.aiFabInner,
+                      {
+                        backgroundColor: isDark ? '#121B2E' : '#FFFFFF',
+                        borderRadius: radius.full,
+                      },
+                    ]}
+                  >
+                    <View style={styles.aiIconSlot}>
+                      <Sparkles
+                        size={20}
+                        color={isDark ? colors.icon.primary : '#6366F1'}
+                        strokeWidth={2.2}
+                      />
+                    </View>
+                    <Animated.View
+                      style={[styles.aiTextSlot, aiTextAnimatedStyle]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          typography.caption,
+                          {
+                            color: isDark ? '#E2E8F0' : '#1E293B',
+                            fontWeight: '700',
+                            letterSpacing: 0.1,
+                          },
+                        ]}
+                      >
+                        Ask Gemini AI
+                      </Text>
+                    </Animated.View>
+                  </View>
+                </LinearGradient>
+              </Animated.View>
+            </Pressable>
+          </Animated.View>
+
+          {/* Clean Emerald Floating Action Button */}
+          <Animated.View style={fabPress.animatedStyle}>
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                  () => {},
+                );
+                logUserActivity(
+                  'INTERACTION',
+                  'User pressed Floating Action Button (FAB) to start new chat',
+                );
+                setNewChatSearchQuery('');
+                setIsNewChatModalVisible(true);
+              }}
+              onPressIn={fabPress.onPressIn}
+              onPressOut={fabPress.onPressOut}
+              accessibilityLabel="Start new chat"
+              style={[
+                styles.fab,
+                shadows.glow,
+                {
+                  backgroundColor: colors.accent.primary,
+                  borderRadius: radius.lg,
+                },
+              ]}
+            >
+              <MessageSquarePlus size={23} color={colors.text.onAccent} />
+            </Pressable>
+          </Animated.View>
+        </View>
+      )}
+
+      {/* Top-Left 3-Dot Apple WhatsApp Style Menu */}
+      <Modal
+        visible={isHeaderMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsHeaderMenuOpen(false)}
       >
         <Pressable
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-              () => {},
-            );
-            logUserActivity(
-              'INTERACTION',
-              'User pressed Floating Action Button (FAB) to start new chat',
-            );
-            setNewChatSearchQuery('');
-            setIsNewChatModalVisible(true);
-          }}
-          onPressIn={fabPress.onPressIn}
-          onPressOut={fabPress.onPressOut}
-          accessibilityLabel="Start new chat"
-          style={[shadows.glow, { borderRadius: radius.full }]}
+          style={styles.menuBackdrop}
+          onPress={() => setIsHeaderMenuOpen(false)}
         >
-          <LinearGradient
-            colors={colors.accent.gradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[styles.fab, { borderRadius: radius.full }]}
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.headerMenuCard,
+              shadows.soft,
+              {
+                top: insets.top + 52,
+                left: spacing.lg,
+                backgroundColor: colors.bg.glassStrong,
+                borderColor: colors.border.medium,
+                borderRadius: radius.lg,
+              },
+            ]}
           >
-            <MessageSquarePlus size={24} color={colors.text.onAccent} />
-          </LinearGradient>
-        </Pressable>
-      </Animated.View>
+            <Pressable
+              onPress={handleSelectAllChats}
+              style={({ pressed }) => [
+                styles.headerMenuItem,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border.subtle,
+                  paddingHorizontal: spacing.lg,
+                  paddingVertical: spacing.md + 1,
+                  gap: spacing.md,
+                  backgroundColor: pressed ? colors.bg.tertiary : 'transparent',
+                },
+              ]}
+            >
+              <CheckSquare size={18} color={colors.icon.primary} />
+              <Text style={[typography.body, { color: colors.text.primary }]}>
+                Select All Chats
+              </Text>
+            </Pressable>
 
-      {/* Long-Press Quick Action Sheet (Pin / Mute / Favorite / Archive) */}
+            <Pressable
+              onPress={handleReadAllChats}
+              style={({ pressed }) => [
+                styles.headerMenuItem,
+                {
+                  paddingHorizontal: spacing.lg,
+                  paddingVertical: spacing.md + 1,
+                  gap: spacing.md,
+                  backgroundColor: pressed ? colors.bg.tertiary : 'transparent',
+                },
+              ]}
+            >
+              <CheckCheck size={18} color={colors.icon.accent} />
+              <Text style={[typography.body, { color: colors.text.primary }]}>
+                Read All
+              </Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Delete Selected Chats Confirmation Modal */}
+      <Modal
+        visible={isDeleteConfirmVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!isBulkActionLoading) setIsDeleteConfirmVisible(false);
+        }}
+      >
+        <Pressable
+          style={styles.confirmBackdrop}
+          onPress={() => {
+            if (!isBulkActionLoading) setIsDeleteConfirmVisible(false);
+          }}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.confirmCard,
+              shadows.soft,
+              {
+                backgroundColor: colors.bg.secondary,
+                borderColor: colors.border.medium,
+                borderRadius: radius.xl,
+                padding: spacing.xl,
+                gap: spacing.md,
+              },
+            ]}
+          >
+            <Text style={[typography.h2, { color: colors.text.primary }]}>
+              Delete Chats?
+            </Text>
+            <Text style={[typography.body, { color: colors.text.secondary }]}>
+              Are you sure you want to delete{' '}
+              {selectedChatIds.length === visibleChatUserIds.length &&
+              selectedChatIds.length > 1
+                ? 'all selected chats'
+                : `${selectedChatIds.length} selected ${
+                    selectedChatIds.length === 1 ? 'chat' : 'chats'
+                  }`}
+              ?
+            </Text>
+
+            <View style={[styles.confirmActions, { gap: spacing.md, marginTop: spacing.xs }]}>
+              <Pressable
+                disabled={isBulkActionLoading}
+                onPress={() => setIsDeleteConfirmVisible(false)}
+                style={({ pressed }) => [
+                  styles.confirmBtn,
+                  {
+                    backgroundColor: colors.bg.tertiary,
+                    borderRadius: radius.md,
+                    paddingVertical: spacing.md,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.bodySemiBold,
+                    { color: colors.text.primary },
+                  ]}
+                >
+                  No
+                </Text>
+              </Pressable>
+
+              <Pressable
+                disabled={isBulkActionLoading}
+                onPress={handleConfirmDeleteSelectedChats}
+                style={({ pressed }) => [
+                  styles.confirmBtn,
+                  {
+                    backgroundColor: colors.status.error,
+                    borderRadius: radius.md,
+                    paddingVertical: spacing.md,
+                    opacity: pressed || isBulkActionLoading ? 0.78 : 1,
+                  },
+                ]}
+              >
+                {isBulkActionLoading ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text
+                    style={[
+                      typography.bodySemiBold,
+                      { color: '#FFFFFF' },
+                    ]}
+                  >
+                    Yes
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Long-Press Quick Action Sheet */}
       <Modal
         visible={Boolean(quickActionUser)}
         transparent
@@ -773,7 +1376,7 @@ export default function ChatsScreen() {
               styles.quickSheet,
               {
                 backgroundColor: colors.bg.secondary,
-                borderColor: colors.border.medium,
+                borderColor: colors.border.subtle,
                 borderTopLeftRadius: radius.xl,
                 borderTopRightRadius: radius.xl,
                 paddingBottom: Math.max(insets.bottom, spacing.xl),
@@ -805,12 +1408,15 @@ export default function ChatsScreen() {
             {quickActionUser ? (
               <>
                 <Pressable
-                  style={[
+                  style={({ pressed }) => [
                     styles.quickRow,
                     {
                       borderRadius: radius.md,
                       padding: spacing.md,
                       gap: spacing.md,
+                      backgroundColor: pressed
+                        ? colors.bg.tertiary
+                        : 'transparent',
                     },
                   ]}
                   onPress={() => {
@@ -818,8 +1424,10 @@ export default function ChatsScreen() {
                     setQuickActionUser(null);
                   }}
                 >
-                  <Pin size={19} color={colors.accent.primary} />
-                  <Text style={[typography.body, { color: colors.text.primary }]}>
+                  <Pin size={19} color={colors.icon.accent} />
+                  <Text
+                    style={[typography.body, { color: colors.text.primary }]}
+                  >
                     {pinnedIds.includes(quickActionUser._id)
                       ? 'Unpin conversation'
                       : 'Pin to top'}
@@ -827,12 +1435,15 @@ export default function ChatsScreen() {
                 </Pressable>
 
                 <Pressable
-                  style={[
+                  style={({ pressed }) => [
                     styles.quickRow,
                     {
                       borderRadius: radius.md,
                       padding: spacing.md,
                       gap: spacing.md,
+                      backgroundColor: pressed
+                        ? colors.bg.tertiary
+                        : 'transparent',
                     },
                   ]}
                   onPress={() => {
@@ -841,7 +1452,9 @@ export default function ChatsScreen() {
                   }}
                 >
                   <Star size={19} color={colors.status.warning} />
-                  <Text style={[typography.body, { color: colors.text.primary }]}>
+                  <Text
+                    style={[typography.body, { color: colors.text.primary }]}
+                  >
                     {favoriteIds.includes(quickActionUser._id)
                       ? 'Remove from Favorites'
                       : 'Add to Favorites'}
@@ -849,12 +1462,15 @@ export default function ChatsScreen() {
                 </Pressable>
 
                 <Pressable
-                  style={[
+                  style={({ pressed }) => [
                     styles.quickRow,
                     {
                       borderRadius: radius.md,
                       padding: spacing.md,
                       gap: spacing.md,
+                      backgroundColor: pressed
+                        ? colors.bg.tertiary
+                        : 'transparent',
                     },
                   ]}
                   onPress={() => {
@@ -862,8 +1478,10 @@ export default function ChatsScreen() {
                     setQuickActionUser(null);
                   }}
                 >
-                  <BellOff size={19} color={colors.text.secondary} />
-                  <Text style={[typography.body, { color: colors.text.primary }]}>
+                  <BellOff size={19} color={colors.icon.secondary} />
+                  <Text
+                    style={[typography.body, { color: colors.text.primary }]}
+                  >
                     {mutedIds.includes(quickActionUser._id)
                       ? 'Unmute notifications'
                       : 'Mute notifications'}
@@ -871,12 +1489,15 @@ export default function ChatsScreen() {
                 </Pressable>
 
                 <Pressable
-                  style={[
+                  style={({ pressed }) => [
                     styles.quickRow,
                     {
                       borderRadius: radius.md,
                       padding: spacing.md,
                       gap: spacing.md,
+                      backgroundColor: pressed
+                        ? colors.bg.tertiary
+                        : 'transparent',
                     },
                   ]}
                   onPress={() => {
@@ -884,8 +1505,10 @@ export default function ChatsScreen() {
                     setQuickActionUser(null);
                   }}
                 >
-                  <Archive size={19} color={colors.accent.secondary} />
-                  <Text style={[typography.body, { color: colors.text.primary }]}>
+                  <Archive size={19} color={colors.icon.accentSecondary} />
+                  <Text
+                    style={[typography.body, { color: colors.text.primary }]}
+                  >
                     Archive conversation
                   </Text>
                 </Pressable>
@@ -895,7 +1518,7 @@ export default function ChatsScreen() {
         </Pressable>
       </Modal>
 
-      {/* Full-Screen "New Chat / Contacts" Modal with Live Search Bar & Create Group CTA */}
+      {/* Full-Screen "New Chat / Contacts" Modal */}
       <Modal
         visible={isNewChatModalVisible}
         animationType="slide"
@@ -905,12 +1528,15 @@ export default function ChatsScreen() {
           style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
           edges={['top', 'bottom', 'left', 'right']}
         >
-          <AuroraBackground subtle />
+          <AuroraBackground />
 
           <View
             style={[
               styles.modalHeader,
               {
+                backgroundColor: colors.bg.secondary,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: colors.border.subtle,
                 paddingHorizontal: spacing.lg,
                 paddingVertical: spacing.md,
                 gap: spacing.md,
@@ -918,13 +1544,13 @@ export default function ChatsScreen() {
             ]}
           >
             <IconButton
-              icon={<ArrowLeft size={20} color={colors.text.primary} />}
+              icon={<ArrowLeft size={20} color={colors.icon.primary} />}
               onPress={() => setIsNewChatModalVisible(false)}
               accessibilityLabel="Close new chat modal"
             />
             <View style={{ flex: 1 }}>
               <Text style={[typography.h2, { color: colors.text.primary }]}>
-                New Chat
+                Select Contact
               </Text>
               <Text
                 style={[typography.caption, { color: colors.text.secondary }]}
@@ -935,7 +1561,15 @@ export default function ChatsScreen() {
             </View>
           </View>
 
-          <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.md }}>
+          <View
+            style={{
+              backgroundColor: colors.bg.secondary,
+              paddingHorizontal: spacing.lg,
+              paddingVertical: spacing.sm + 2,
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: colors.border.subtle,
+            }}
+          >
             <SearchBar
               value={newChatSearchQuery}
               onChangeText={setNewChatSearchQuery}
@@ -943,7 +1577,6 @@ export default function ChatsScreen() {
             />
           </View>
 
-          {/* Create Group CTA Stub */}
           <Pressable
             onPress={() => {
               setGroupNotice(
@@ -955,9 +1588,10 @@ export default function ChatsScreen() {
               styles.createGroupCard,
               {
                 marginHorizontal: spacing.lg,
-                marginBottom: spacing.md,
+                marginTop: spacing.md,
+                marginBottom: spacing.sm,
                 backgroundColor: colors.bg.secondary,
-                borderColor: colors.border.medium,
+                borderColor: colors.border.subtle,
                 borderRadius: radius.lg,
                 padding: spacing.md,
                 gap: spacing.md,
@@ -965,22 +1599,25 @@ export default function ChatsScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <LinearGradient
-              colors={colors.accent.gradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={[styles.groupIconBox, { borderRadius: radius.md }]}
+            <View
+              style={[
+                styles.groupIconBox,
+                {
+                  backgroundColor: colors.accent.primary,
+                  borderRadius: radius.full,
+                },
+              ]}
             >
               <Users size={20} color={colors.text.onAccent} />
-            </LinearGradient>
+            </View>
             <View style={{ flex: 1 }}>
               <Text
                 style={[typography.bodySemiBold, { color: colors.text.primary }]}
               >
-                Create Group
+                New Group
               </Text>
-              <Text style={[typography.caption, { color: colors.text.muted }]}>
-                Start a shared workspace with multiple contacts
+              <Text style={[typography.caption, { color: colors.text.secondary }]}>
+                Collaborate with multiple contacts
               </Text>
             </View>
           </Pressable>
@@ -999,7 +1636,9 @@ export default function ChatsScreen() {
                 },
               ]}
             >
-              <Text style={[typography.caption, { color: colors.text.primary }]}>
+              <Text
+                style={[typography.caption, { color: colors.accent.primary }]}
+              >
                 {groupNotice}
               </Text>
             </View>
@@ -1010,39 +1649,19 @@ export default function ChatsScreen() {
             keyExtractor={(item) => item._id}
             contentContainerStyle={{
               paddingHorizontal: spacing.lg,
+              paddingTop: spacing.xs,
               paddingBottom: spacing.xxl,
             }}
             ListEmptyComponent={() => (
-              <View
-                style={[
-                  styles.emptyContainer,
-                  { paddingVertical: spacing.huge },
-                ]}
-              >
-                <Search size={36} color={colors.text.muted} />
-                <Text
-                  style={[
-                    typography.h2,
-                    { color: colors.text.primary, marginTop: spacing.md },
-                  ]}
-                >
-                  No contacts found
-                </Text>
-                <Text
-                  style={[
-                    typography.caption,
-                    {
-                      color: colors.text.secondary,
-                      textAlign: 'center',
-                      marginTop: spacing.xs,
-                    },
-                  ]}
-                >
-                  {newChatSearchQuery
+              <EmptyState
+                icon={<Search size={28} color={colors.icon.muted} />}
+                title="No contacts found"
+                description={
+                  newChatSearchQuery
                     ? `No registered user matches "${newChatSearchQuery}"`
-                    : 'No other registered contacts found.'}
-                </Text>
-              </View>
+                    : 'No other registered contacts found.'
+                }
+              />
             )}
             renderItem={({ item }) => (
               <Pressable
@@ -1080,13 +1699,12 @@ export default function ChatsScreen() {
                   <Text
                     style={[
                       typography.caption,
-                      { color: colors.text.muted, marginTop: 2 },
+                      { color: colors.text.secondary, marginTop: 2 },
                     ]}
                     numberOfLines={1}
                   >
                     {item.userId ? `@${item.userId} • ` : ''}
-                    {item.isOnline ? 'Online • ' : ''}
-                    {item.email}
+                    {item.isOnline ? 'Online' : item.mobileNumber || item.email || 'Tap to chat'}
                   </Text>
                 </View>
 
@@ -1104,10 +1722,10 @@ export default function ChatsScreen() {
                   <Text
                     style={[
                       typography.micro,
-                      { color: colors.accent.secondary, fontWeight: '700' },
+                      { color: colors.accent.primary, fontWeight: '700' },
                     ]}
                   >
-                    Message
+                    Chat
                   </Text>
                 </View>
               </Pressable>
@@ -1127,47 +1745,124 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
+  },
+  brandGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerIconBtn: {
+    position: 'relative',
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTextBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 20, 26, 0.25)',
+  },
+  headerMenuCard: {
+    position: 'absolute',
+    minWidth: 215,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  headerMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 7, 15, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  confirmCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderWidth: 1,
+  },
+  confirmActions: {
+    flexDirection: 'row',
+  },
+  confirmBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchSection: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  centered: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyOrb: {
-    width: 78,
-    height: 78,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   fabWrap: {
     position: 'absolute',
     zIndex: 30,
   },
+  fabStack: {
+    alignItems: 'flex-end',
+  },
+  aiFabWrap: {
+    marginRight: 7,
+  },
+  aiFabShadow: {
+    height: 46,
+  },
+  aiFabRing: {
+    width: '100%',
+    height: '100%',
+    padding: 2.5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiFabInner: {
+    width: '100%',
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  aiIconSlot: {
+    width: 41,
+    height: 41,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  aiTextSlot: {
+    width: 124,
+    paddingRight: 12,
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   fab: {
-    width: 58,
-    height: 58,
+    width: 60,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(4, 7, 15, 0.65)',
+    backgroundColor: 'rgba(11, 20, 26, 0.52)',
     justifyContent: 'flex-end',
   },
   quickSheet: {
     borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
   },
   sheetHandle: {
     width: 40,

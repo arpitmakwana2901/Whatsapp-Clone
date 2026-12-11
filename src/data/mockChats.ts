@@ -231,7 +231,7 @@ export const mockStatusStories: MockStatusStory[] = [
     caption: 'Late night shader experiments in Expo',
     timestamp: '12m ago',
     viewed: false,
-    accentPair: ['#6C5CE7', '#00D9C0'],
+    accentPair: ['#25D366', '#128C7E'],
   },
   {
     id: 'status-2',
@@ -240,7 +240,7 @@ export const mockStatusStories: MockStatusStory[] = [
     caption: 'Shibuya neon reflections after rain',
     timestamp: '44m ago',
     viewed: false,
-    accentPair: ['#00D9C0', '#38BDF8'],
+    accentPair: ['#128C7E', '#075E54'],
   },
   {
     id: 'status-3',
@@ -249,7 +249,7 @@ export const mockStatusStories: MockStatusStory[] = [
     caption: 'Zero-latency WebSocket benchmarks',
     timestamp: '2h ago',
     viewed: false,
-    accentPair: ['#EC4899', '#6C5CE7'],
+    accentPair: ['#0F766E', '#25D366'],
   },
   {
     id: 'status-4',
@@ -275,28 +275,40 @@ export const mockCommunities: MockCommunityGroup[] = [
   {
     id: 'comm-1',
     name: 'TAVRA Product & Design',
-    description: 'Design critiques, motion curves, and Aurora system tokens.',
+    description: 'Design critiques, component standards, and UX review sessions.',
     memberCount: 148,
     unreadCount: 5,
     lastActivity: '10m ago',
     tag: 'Design',
+    announcementPreview:
+      'Maya: New light & dark design tokens shipped to main — share mobile screenshots here.',
+    subgroups: ['Announcements', 'UI Critique', 'Design Tokens'],
+    accentColor: '#075E54',
   },
   {
     id: 'comm-2',
     name: 'React Native Builders',
-    description: 'Reanimated v4, FlashList performance, and Expo Router patterns.',
+    description: 'Reanimated v4, FlashList optimization, and Expo Router patterns.',
     memberCount: 892,
     unreadCount: 12,
     lastActivity: '34m ago',
     tag: 'Engineering',
+    announcementPreview:
+      'Weekly release checklist: Expo SDK 58 build optimizations and WebRTC audio tips.',
+    subgroups: ['Announcements', 'Expo & Native', 'Performance'],
+    accentColor: '#128C7E',
   },
   {
     id: 'comm-3',
     name: 'Founders & Makers',
-    description: 'Weekly demos, shipping logs, and product feedback.',
+    description: 'Weekly product demos, launch logs, and early customer feedback.',
     memberCount: 310,
     unreadCount: 0,
     lastActivity: '3h ago',
     tag: 'Community',
+    announcementPreview:
+      'Friday demo lineup is open — drop your 2-minute walkthrough before Thursday.',
+    subgroups: ['Announcements', 'Demo Day', 'Feedback'],
+    accentColor: '#0F766E',
   },
 ];

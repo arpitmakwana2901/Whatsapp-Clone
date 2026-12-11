@@ -11,8 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import { FileText, Send, X } from 'lucide-react-native';
+import { FileText, Film, Send, X } from 'lucide-react-native';
 import { formatFileSize } from '@/services/messageService';
 import { useAuroraTheme } from '@/theme';
 import { AuroraBackground } from '@/components/ui/AuroraBackground';
@@ -44,6 +43,11 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
   const [caption, setCaption] = useState('');
 
   if (!attachment) return null;
+
+  const isVideo = Boolean(
+    attachment.mimeType?.toLowerCase().startsWith('video/') ||
+      /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(attachment.name || ''),
+  );
 
   const handleSend = () => {
     const trimmed = caption.trim();
@@ -78,7 +82,7 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
             ]}
           >
             <IconButton
-              icon={<X size={20} color={colors.text.primary} />}
+              icon={<X size={20} color={colors.icon.primary} />}
               onPress={handleCancel}
               accessibilityLabel="Close preview"
             />
@@ -110,17 +114,22 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
                   },
                 ]}
               >
-                <LinearGradient
-                  colors={colors.accent.gradient}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
+                <View
                   style={[
                     styles.fileIconCircle,
-                    { borderRadius: radius.xl, marginBottom: spacing.lg },
+                    {
+                      borderRadius: radius.xl,
+                      marginBottom: spacing.lg,
+                      backgroundColor: colors.accent.primary,
+                    },
                   ]}
                 >
-                  <FileText size={38} color={colors.text.onAccent} />
-                </LinearGradient>
+                  {isVideo ? (
+                    <Film size={38} color={colors.text.onAccent} />
+                  ) : (
+                    <FileText size={38} color={colors.text.onAccent} />
+                  )}
+                </View>
                 <Text
                   style={[
                     typography.bodySemiBold,
@@ -176,19 +185,22 @@ export const MediaPreviewModal: React.FC<MediaPreviewModalProps> = ({
             <Pressable
               onPress={handleSend}
               style={({ pressed }) => [
-                shadows.glow,
+                shadows.soft,
                 { borderRadius: radius.full },
                 pressed && styles.pressed,
               ]}
             >
-              <LinearGradient
-                colors={colors.accent.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[styles.sendBtn, { borderRadius: radius.full }]}
+              <View
+                style={[
+                  styles.sendBtn,
+                  {
+                    borderRadius: radius.full,
+                    backgroundColor: colors.accent.primary,
+                  },
+                ]}
               >
                 <Send size={19} color={colors.text.onAccent} />
-              </LinearGradient>
+              </View>
             </Pressable>
           </View>
         </KeyboardAvoidingView>

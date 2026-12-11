@@ -17,17 +17,35 @@ const userSchema = new mongoose.Schema(
     },
     email: {
       type: String,
+      required: false,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+      index: true,
+    },
+    mobileNumber: {
+      type: String,
       required: true,
       unique: true,
-      lowercase: true,
+      sparse: true,
       trim: true,
       index: true,
     },
     password: {
       type: String,
-      required: true,
+      required: false,
+    },
+    authMethod: {
+      type: String,
+      enum: ["email", "mobile"],
+      default: "email",
     },
     isEmailVerified: {
+      type: Boolean,
+      default: false,
+    },
+    isMobileVerified: {
       type: Boolean,
       default: false,
     },

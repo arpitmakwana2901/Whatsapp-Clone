@@ -1,5 +1,5 @@
 // src/app/(auth)/login.tsx
-// Login screen for TAVRA - Authenticates ONLY via User ID and Password
+// Login screen for TAVRA - Authenticates via User ID or Mobile Number and Password
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -11,7 +11,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import {
   AlertCircle,
   AtSign,
@@ -35,14 +34,18 @@ import {
   logAuthSuccess,
   logUserActivity,
 } from '@/utils/activityLogger';
+import {
+  MAX_MOBILE_DIGITS,
+  validateSimMobileNumber,
+} from '@/utils/phoneValidation';
 
 export default function LoginScreen() {
   const router = useRouter();
   const { login } = useAuth();
-  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
+  const { colors, radius, spacing, typography } = useAuroraTheme();
 
-  // ONLY User ID and Password are used for login
-  const [userId, setUserId] = useState('');
+  // User ID or Mobile Number and Password are used for login
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -50,6 +53,7 @@ export default function LoginScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [unverifiedUserId, setUnverifiedUserId] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
 
   useEffect(() => {
@@ -59,47 +63,64 @@ export default function LoginScreen() {
   // Handle Login button press
   const handleLogin = async () => {
     Keyboard.dismiss();
-    const trimmedUserId = userId.trim().toLowerCase();
+    const trimmedIdentifier = identifier.trim();
     const hasPassword = Boolean(password.trim());
 
     logUserActivity('AUTH', 'User pressed "Log In" button', {
-      userIdEntered: trimmedUserId || '[EMPTY]',
+      identifierEntered: trimmedIdentifier || '[EMPTY]',
       passwordLength: password.length,
     });
 
-    if (!trimmedUserId || !hasPassword) {
-      const validationErr = 'Please enter both your User ID and Password.';
+    if (!trimmedIdentifier || !hasPassword) {
+      const validationErr =
+        'Please enter your User ID or Mobile Number, and Password.';
       logAuthError('LOGIN', validationErr);
       setErrorMessage(validationErr);
       return;
     }
 
+    // If identifier looks like a phone number, enforce valid SIM mobile number rules
+    if (/^(\+?\d[\d\s\-()]*)$/.test(trimmedIdentifier)) {
+      const phoneCheck = validateSimMobileNumber(trimmedIdentifier, 'IN');
+      if (!phoneCheck.valid) {
+        const phoneErr =
+          phoneCheck.message ||
+          'Please enter an original, valid SIM mobile number (max 10 digits).';
+        logAuthError('LOGIN', phoneErr);
+        setErrorMessage(phoneErr);
+        return;
+      }
+    }
+
     setErrorMessage('');
     setSuccessMessage('');
     setUnverifiedEmail(null);
+    setUnverifiedUserId(null);
     setIsLoading(true);
 
     try {
       logUserActivity(
         'AUTH',
-        `Submitting login credentials for User ID "${trimmedUserId}"`,
+        `Submitting login credentials for "${trimmedIdentifier}"`,
       );
-      const result = await loginUser(trimmedUserId, password);
+      const result = await loginUser(trimmedIdentifier, password);
 
       if (result.success && result.token && result.user) {
         setSuccessMessage('Login successful!');
         logAuthSuccess(
           'LOGIN',
-          `User successfully authenticated: ${trimmedUserId}`,
+          `User successfully authenticated: ${result.user.userId || trimmedIdentifier}`,
           { user: result.user, hasToken: true },
         );
 
         await login(result.token, {
+          ...result.user,
           id: result.user.id || result.user._id,
           fullName: result.user.fullName || result.user.name || 'User',
           name: result.user.fullName || result.user.name || 'User',
           userId: result.user.userId,
           email: result.user.email,
+          mobileNumber: result.user.mobileNumber,
           isEmailVerified: result.user.isEmailVerified,
         });
 
@@ -107,14 +128,15 @@ export default function LoginScreen() {
         router.replace('/' as any);
       } else {
         const failureReason =
-          result.message || 'Invalid User ID or password.';
+          result.message || 'Invalid User ID / Mobile Number or password.';
         logAuthError('LOGIN', failureReason, {
-          userId: trimmedUserId,
+          identifier: trimmedIdentifier,
           serverResult: result,
         });
 
         if (result.isEmailVerified === false) {
           setUnverifiedEmail(result.email || null);
+          setUnverifiedUserId(result.userId || null);
         }
 
         setErrorMessage(failureReason);
@@ -142,7 +164,7 @@ export default function LoginScreen() {
         pathname: '/verify-email' as any,
         params: {
           email: unverifiedEmail,
-          userId: userId.trim().toLowerCase(),
+          userId: unverifiedUserId || identifier.trim().toLowerCase(),
         },
       });
     }
@@ -170,25 +192,6 @@ export default function LoginScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.header, { marginBottom: spacing.xxl }]}>
-          <View
-            style={[
-              styles.brandIconWrapper,
-              shadows.glow,
-              {
-                borderRadius: radius.xl,
-                marginBottom: spacing.lg,
-                borderWidth: 1,
-                borderColor: colors.border.medium,
-                overflow: 'hidden',
-              },
-            ]}
-          >
-            <Image
-              source={require('@/assets/app_icon.png')}
-              style={styles.brandIconImage}
-              contentFit="cover"
-            />
-          </View>
           <Text
             style={[
               typography.display,
@@ -203,7 +206,7 @@ export default function LoginScreen() {
               { color: colors.text.secondary, textAlign: 'center' },
             ]}
           >
-            Log in with your User ID and Password
+            Log in with your User ID or Mobile Number
           </Text>
         </View>
 
@@ -291,7 +294,7 @@ export default function LoginScreen() {
               },
             ]}
           >
-            User ID (Username)
+            User ID or Mobile Number
           </Text>
           <View
             style={[
@@ -312,13 +315,20 @@ export default function LoginScreen() {
                 styles.input,
                 { color: colors.text.primary },
               ]}
-              placeholder="Enter your unique User ID"
+              placeholder="Enter User ID or Mobile Number"
               placeholderTextColor={colors.text.muted}
               autoCapitalize="none"
               autoCorrect={false}
-              value={userId}
+              value={identifier}
               onChangeText={(text) => {
-                setUserId(text);
+                // Prevent typing more than 10 digits when entering a mobile number
+                let nextText = text;
+                if (/^\d+$/.test(text)) {
+                  nextText = text.slice(0, MAX_MOBILE_DIGITS);
+                } else if (/^\+91\d+$/.test(text)) {
+                  nextText = text.slice(0, 3 + MAX_MOBILE_DIGITS);
+                }
+                setIdentifier(nextText);
                 if (errorMessage) setErrorMessage('');
               }}
             />
@@ -333,7 +343,7 @@ export default function LoginScreen() {
               },
             ]}
           >
-            Enter your registered User ID (not your email)
+            Log in with your registered User ID or Mobile Number
           </Text>
 
           <Text
@@ -429,16 +439,6 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-  },
-  brandIconWrapper: {
-    width: 72,
-    height: 72,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandIconImage: {
-    width: '100%',
-    height: '100%',
   },
   formCard: {
     width: '100%',

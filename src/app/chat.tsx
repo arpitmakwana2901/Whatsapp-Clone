@@ -1,26 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import {
-  Alert,
-  BackHandler,
-  GestureResponderHandlers,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  PanResponder,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
+  AudioModule,
+  RecordingPresets,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
+import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Camera,
   ChevronLeft,
@@ -40,15 +31,24 @@ import {
   Video,
   X,
 } from 'lucide-react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AudioModule,
-  RecordingPresets,
-  setAudioModeAsync,
-  useAudioRecorder,
-  useAudioRecorderState,
-} from 'expo-audio';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+  Alert,
+  AppState,
+  BackHandler,
+  GestureResponderHandlers,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -59,109 +59,99 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAuth } from '@/context/AuthContext';
-import {
-  ChatMessage,
-  ReplyToMetadata,
-  connectSocket,
-  sendMessage,
-  onReceiveMessage,
-  onMessageError,
-  requestUserStatus,
-  onUserStatus,
-  onUserProfileUpdated,
-  onSocketConnect,
-  notifyMessageDelivered,
-  markMessagesSeen,
-  onMessageStatusUpdate,
-  onMessageSent,
-  sendTypingStart,
-  sendTypingStop,
-  onUserTyping,
-  deleteMessageSocket,
-  onMessageDeleted,
-  reactToMessageSocket,
-  onMessageReactionUpdated,
-} from '@/services/socketService';
-import {
-  fetchChatHistory,
-  getMessagePreviewLabel,
-  uploadMediaFile,
-} from '@/services/messageService';
-import { fetchUserStatus, UserItem } from '@/services/userService';
-import { useChatStore } from '@/store/useChatStore';
-import { useAuroraTheme } from '@/theme';
-import { logUserActivity } from '@/utils/activityLogger';
-import { MessageBubble } from '@/components/chat/MessageBubble';
-import { SwipeableMessage } from '@/components/chat/SwipeableMessage';
-import { MessageActionModal } from '@/components/chat/MessageActionModal';
+import { ContactInfoModal } from '@/components/chat/ContactInfoModal';
+import { ForwardMessageModal } from '@/components/chat/ForwardMessageModal';
 import {
   MediaPreviewModal,
   PendingMediaAttachment,
 } from '@/components/chat/MediaPreviewModal';
-import { ForwardMessageModal } from '@/components/chat/ForwardMessageModal';
-import { ContactInfoModal } from '@/components/chat/ContactInfoModal';
+import { MessageActionModal } from '@/components/chat/MessageActionModal';
+import { MessageBubble } from '@/components/chat/MessageBubble';
+import { SwipeableMessage } from '@/components/chat/SwipeableMessage';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 import { AuroraBackground } from '@/components/ui/AuroraBackground';
 import { Avatar } from '@/components/ui/Avatar';
 import { GradientButton } from '@/components/ui/GradientButton';
 import { IconButton } from '@/components/ui/IconButton';
 import { SkeletonShimmer } from '@/components/ui/SkeletonShimmer';
+import { useAuth } from '@/context/AuthContext';
+import {
+  fetchChatHistory,
+  getMessagePreviewLabel,
+  uploadMediaFile,
+} from '@/services/messageService';
+import {
+  ChatMessage,
+  ReplyToMetadata,
+  connectSocket,
+  deleteMessageSocket,
+  markMessagesSeen,
+  notifyMessageDelivered,
+  onMessageDeleted,
+  onMessageError,
+  onMessageReactionUpdated,
+  onMessageSent,
+  onMessageStatusUpdate,
+  onReceiveMessage,
+  onSocketConnect,
+  onUserProfileUpdated,
+  onUserStatus,
+  onUserTyping,
+  reactToMessageSocket,
+  requestUserStatus,
+  sendMessage,
+  sendTypingStart,
+  sendTypingStop,
+} from '@/services/socketService';
+import { UserItem, fetchUserStatus } from '@/services/userService';
+import { useCallStore } from '@/store/useCallStore';
+import { useChatStore } from '@/store/useChatStore';
+import { useAuroraTheme } from '@/theme';
+import { logUserActivity } from '@/utils/activityLogger';
+import { formatLastSeen } from '@/utils/formatters';
+
+export { formatLastSeen };
 
 const QUICK_INPUT_EMOJIS = [
-  '😀', '😂', '🥰', '🔥', '✨', '🚀', '👍', '❤️', '🙌', '🎉', '😮', '🤔',
+  '😀', '😂', '🥰', '😍', '🤩', '🙌', '👏', '🔥',
+  '✨', '❤️', '👍', '🎉', '😮', '🤔', '😭', '🙏',
+  '💯', '🚀', '☕', '💼', '✅', '🥳', '😎', '🌟',
 ];
 
-export const formatLastSeen = (lastSeen?: string | Date | null): string => {
-  if (!lastSeen) {
-    return 'offline';
-  }
+const getStatusRank = (status?: string): number => {
+  if (status === 'seen') return 3;
+  if (status === 'delivered') return 2;
+  return 1;
+};
 
-  const date = new Date(lastSeen);
-  if (isNaN(date.getTime())) {
-    return 'offline';
-  }
+const pickHigherStatus = (
+  a?: 'sent' | 'delivered' | 'seen',
+  b?: 'sent' | 'delivered' | 'seen',
+): 'sent' | 'delivered' | 'seen' => (getStatusRank(a) >= getStatusRank(b) ? a || 'sent' : b || 'sent');
+
+const formatDateSeparatorLabel = (isoDate: string): string => {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
 
   const now = new Date();
-  const timeString = date.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-
-  const isToday =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
-
-  if (isToday) {
-    return `last seen today at ${timeString}`;
+  if (date.toDateString() === now.toDateString()) {
+    return 'Today';
   }
 
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  const isYesterday =
-    date.getDate() === yesterday.getDate() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getFullYear() === yesterday.getFullYear();
-
-  if (isYesterday) {
-    return `last seen yesterday at ${timeString}`;
+  if (date.toDateString() === yesterday.toDateString()) {
+    return 'Yesterday';
   }
 
-  const isCurrentYear = date.getFullYear() === now.getFullYear();
-  if (isCurrentYear) {
-    const month = date.toLocaleDateString([], { month: 'short' });
-    const day = date.getDate();
-    return `last seen ${day} ${month} at ${timeString}`;
-  }
-
-  const month = date.toLocaleDateString([], { month: 'short' });
-  const day = date.getDate();
-  const year = date.getFullYear();
-  return `last seen ${day} ${month} ${year} at ${timeString}`;
+  return date.toLocaleDateString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  });
 };
 
 export const renderStatusIcon = (
@@ -172,7 +162,7 @@ export const renderStatusIcon = (
       <Ionicons
         name="checkmark-done"
         size={16}
-        color="#6C5CE7"
+        color="#34B7F1"
         testID="icon-seen"
       />
     );
@@ -182,24 +172,26 @@ export const renderStatusIcon = (
       <Ionicons
         name="checkmark-done"
         size={16}
-        color="#9BA3B4"
+        color="#6E827B"
         testID="icon-delivered"
       />
     );
   }
   return (
-    <Ionicons name="checkmark" size={15} color="#9BA3B4" testID="icon-sent" />
+    <Ionicons name="checkmark" size={15} color="#6E827B" testID="icon-sent" />
   );
 };
 
 export default function ChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
+  const { colors, isDark, radius, shadows, spacing, typography } = useAuroraTheme();
   const { user, token } = useAuth();
   const currentUserId = user?.id || (user as { _id?: string })?._id || '';
 
-  const { pinnedIds, favoriteIds, togglePin, toggleFavorite } = useChatStore();
+  const { pinnedIds, favoriteIds, togglePin, toggleFavorite, restoreHiddenChat } =
+    useChatStore();
+  const startOutgoingCall = useCallStore((s) => s.startOutgoingCall);
 
   const params = useLocalSearchParams<{
     userId?: string;
@@ -277,6 +269,10 @@ export default function ChatScreen() {
   const recorderState = useAudioRecorderState(audioRecorder, 100);
 
   const isInitialLoadRef = useRef(true);
+  const isScreenFocusedRef = useRef(false);
+  const pendingStatusByIdRef = useRef<
+    Record<string, 'sent' | 'delivered' | 'seen'>
+  >({});
   const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isTypingEmittedRef = useRef<boolean>(false);
@@ -399,7 +395,7 @@ export default function ChatScreen() {
         (m.mediaUrl || null) === (newMsg.mediaUrl || null) &&
         Math.abs(
           new Date(m.createdAt).getTime() -
-            new Date(newMsg.createdAt).getTime(),
+          new Date(newMsg.createdAt).getTime(),
         ) < 3000
       ) {
         return true;
@@ -427,12 +423,47 @@ export default function ChatScreen() {
         if (isCancelled) return;
 
         if (response.success && Array.isArray(response.data)) {
-          setMessages(response.data);
+          const fetched = response.data;
+          setMessages((prev) => {
+            const prevById = new Map<string, ChatMessage>();
+            const pendingTempMsgs: ChatMessage[] = [];
+            for (const msg of prev) {
+              const mId = msg._id || msg.id || '';
+              if (mId.startsWith('temp-')) {
+                pendingTempMsgs.push(msg);
+              } else if (mId) {
+                prevById.set(mId, msg);
+              }
+            }
+
+            const merged = fetched.map((serverMsg) => {
+              const sId = serverMsg._id || serverMsg.id || '';
+              const existing = sId ? prevById.get(sId) : undefined;
+              const bufferedStatus = sId ? pendingStatusByIdRef.current[sId] : undefined;
+              const resolvedStatus = pickHigherStatus(
+                pickHigherStatus(serverMsg.status, existing?.status),
+                bufferedStatus,
+              );
+              return resolvedStatus !== serverMsg.status
+                ? { ...serverMsg, status: resolvedStatus }
+                : serverMsg;
+            });
+
+            const fetchedIds = new Set(merged.map((m) => m._id || m.id));
+            const extras = prev.filter((m) => {
+              const mId = m._id || m.id || '';
+              return !mId.startsWith('temp-') && mId && !fetchedIds.has(mId);
+            });
+
+            return [...merged, ...extras, ...pendingTempMsgs];
+          });
           logUserActivity(
             'CHAT',
             `Loaded ${response.data.length} messages from MongoDB for "${contactName}"`,
           );
-          markMessagesSeen(contactId);
+          if (AppState.currentState === 'active') {
+            markMessagesSeen(contactId);
+          }
         } else {
           const errorMsg = response.message || 'Failed to load chat history';
           setHistoryError(errorMsg);
@@ -542,14 +573,14 @@ export default function ChatScreen() {
               statusData.avatarUrl !== undefined
                 ? statusData.avatarUrl
                 : prev?.forId === contactId
-                ? prev.avatarUrl
-                : undefined,
+                  ? prev.avatarUrl
+                  : undefined,
             about:
               statusData.about !== undefined
                 ? statusData.about
                 : prev?.forId === contactId
-                ? prev.about
-                : undefined,
+                  ? prev.about
+                  : undefined,
             displayName:
               statusData.fullName ||
               statusData.name ||
@@ -578,6 +609,18 @@ export default function ChatScreen() {
     const unsubscribeConnect = onSocketConnect(() => {
       if (isMounted) {
         requestUserStatus(contactId);
+        if (isScreenFocusedRef.current && AppState.currentState === 'active') {
+          markMessagesSeen(contactId);
+        }
+        fetchUserStatus(contactId, token)
+          .then((res) => {
+            if (!isMounted) return;
+            if (res.success && res.data) {
+              setIsContactOnline(Boolean(res.data.isOnline));
+              setContactLastSeen(res.data.lastSeen);
+            }
+          })
+          .catch(() => { });
       }
     });
 
@@ -593,12 +636,32 @@ export default function ChatScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      isScreenFocusedRef.current = true;
       setActiveChatUserId(contactId || null);
+      if (contactId && AppState.currentState === 'active') {
+        markMessagesSeen(contactId);
+      }
       return () => {
+        isScreenFocusedRef.current = false;
         setActiveChatUserId(null);
       };
     }, [contactId, setActiveChatUserId]),
   );
+
+  // Mark incoming messages seen when returning from background/lock screen while viewing this chat
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (
+        nextState === 'active' &&
+        isScreenFocusedRef.current &&
+        contactId
+      ) {
+        logUserActivity('CHAT', `[TICK] App resumed in active chat (${contactId}); marking unread seen`);
+        markMessagesSeen(contactId);
+      }
+    });
+    return () => subscription.remove();
+  }, [contactId]);
 
   useEffect(() => {
     logUserActivity('NAV', `Opened Chat screen with "${contactName}"`, {
@@ -639,36 +702,69 @@ export default function ChatScreen() {
         notifyMessageDelivered(msgId);
       }
 
-      markMessagesSeen(contactId, msgId);
+      const isActivelyViewing =
+        AppState.currentState === 'active' && isScreenFocusedRef.current;
+
+      if (isActivelyViewing) {
+        markMessagesSeen(contactId, msgId);
+      } else {
+        logUserActivity(
+          'CHAT',
+          `[TICK] Incoming message kept as "delivered" (appState=${AppState.currentState}, focused=${isScreenFocusedRef.current})`,
+          { msgId, contactId },
+        );
+      }
 
       setMessages((previousMessages) => {
         if (isDuplicateMessage(previousMessages, message)) {
           return previousMessages;
         }
-        return [...previousMessages, { ...message, status: 'seen' }];
+        return [
+          ...previousMessages,
+          { ...message, status: isActivelyViewing ? 'seen' : 'delivered' },
+        ];
       });
 
       scrollToBottom(true);
     });
 
     const unsubscribeStatusUpdate = onMessageStatusUpdate((update) => {
+      if (update.messageId) {
+        pendingStatusByIdRef.current[update.messageId] = pickHigherStatus(
+          pendingStatusByIdRef.current[update.messageId],
+          update.status,
+        );
+      }
+      if (Array.isArray(update.messageIds)) {
+        for (const id of update.messageIds) {
+          pendingStatusByIdRef.current[id] = pickHigherStatus(
+            pendingStatusByIdRef.current[id],
+            update.status,
+          );
+        }
+      }
+
       setMessages((previousMessages) =>
         previousMessages.map((msg) => {
-          const mId = msg._id || msg.id;
+          const mId = msg._id || msg.id || '';
+          if (msg.senderId !== currentUserId) return msg;
+          if (!mId || mId.startsWith('temp-') || msg.isUploading) return msg;
+          if (msg.status === 'seen') return msg;
+          if (msg.status === 'delivered' && update.status === 'sent') return msg;
 
           if (update.messageId && mId === update.messageId) {
-            return { ...msg, status: update.status };
+            return { ...msg, status: pickHigherStatus(msg.status, update.status) };
           }
 
-          if (update.messageIds && mId && update.messageIds.includes(mId)) {
-            return { ...msg, status: update.status };
+          if (update.messageIds && update.messageIds.includes(mId)) {
+            return { ...msg, status: pickHigherStatus(msg.status, update.status) };
           }
 
           if (
             update.status === 'seen' &&
-            update.receiverId === contactId &&
-            msg.senderId === currentUserId &&
-            msg.status !== 'seen'
+            !update.messageId &&
+            (!update.messageIds || update.messageIds.length === 0) &&
+            update.receiverId === contactId
           ) {
             return { ...msg, status: 'seen' };
           }
@@ -679,6 +775,11 @@ export default function ChatScreen() {
     });
 
     const unsubscribeMessageSent = onMessageSent((savedMsg) => {
+      const savedRealId = savedMsg._id || savedMsg.id || '';
+      const bufferedStatus = savedRealId
+        ? pendingStatusByIdRef.current[savedRealId]
+        : undefined;
+
       setMessages((previousMessages) =>
         previousMessages.map((m) => {
           const matchesTempId =
@@ -688,15 +789,24 @@ export default function ChatScreen() {
             (m.id?.startsWith('temp-') || m._id?.startsWith('temp-')) &&
             m.text === savedMsg.text &&
             (m.messageType || 'text') === (savedMsg.messageType || 'text') &&
-            m.senderId === savedMsg.senderId;
+            m.senderId === savedMsg.senderId &&
+            m.receiverId === savedMsg.receiverId;
 
           if (matchesTempId || matchesFallback) {
+            const preservedStatus = pickHigherStatus(
+              pickHigherStatus(m.status, savedMsg.status || 'sent'),
+              bufferedStatus,
+            );
+            logUserActivity('CHAT', `[TICK] Message confirmed by server -> status="${preservedStatus}"`, {
+              tempId: m.id,
+              realId: savedRealId,
+            });
             return {
               ...m,
               ...savedMsg,
-              _id: savedMsg._id || savedMsg.id,
-              id: savedMsg._id || savedMsg.id,
-              status: savedMsg.status || 'sent',
+              _id: savedRealId,
+              id: savedRealId,
+              status: preservedStatus,
               isUploading: false,
             };
           }
@@ -722,18 +832,18 @@ export default function ChatScreen() {
           prev.map((m) =>
             m._id === event.messageId || m.id === event.messageId
               ? {
-                  ...m,
-                  isDeletedForEveryone: true,
-                  text: '',
-                  mediaUrl: null,
-                  fileName: null,
-                  fileSize: null,
-                  mimeType: null,
-                  audioDuration: null,
-                  waveform: undefined,
-                  replyTo: null,
-                  reactions: [],
-                }
+                ...m,
+                isDeletedForEveryone: true,
+                text: '',
+                mediaUrl: null,
+                fileName: null,
+                fileSize: null,
+                mimeType: null,
+                audioDuration: null,
+                waveform: undefined,
+                replyTo: null,
+                reactions: [],
+              }
               : m,
           ),
         );
@@ -753,6 +863,15 @@ export default function ChatScreen() {
     const unsubscribeError = onMessageError((err) => {
       logUserActivity('ERROR', 'Chat message failed to save/send', err);
       console.warn('Message error from server:', err.message);
+      if (err.clientTempId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === err.clientTempId || m._id === err.clientTempId
+              ? { ...m, isUploading: false, uploadFailed: true }
+              : m,
+          ),
+        );
+      }
     });
 
     const unsubscribeTyping = onUserTyping((typingData) => {
@@ -957,18 +1076,18 @@ export default function ChatScreen() {
           prev.map((m) =>
             m._id === msgId || m.id === msgId
               ? {
-                  ...m,
-                  isDeletedForEveryone: true,
-                  text: '',
-                  mediaUrl: null,
-                  fileName: null,
-                  fileSize: null,
-                  mimeType: null,
-                  audioDuration: null,
-                  waveform: undefined,
-                  replyTo: null,
-                  reactions: [],
-                }
+                ...m,
+                isDeletedForEveryone: true,
+                text: '',
+                mediaUrl: null,
+                fileName: null,
+                fileSize: null,
+                mimeType: null,
+                audioDuration: null,
+                waveform: undefined,
+                replyTo: null,
+                reactions: [],
+              }
               : m,
           ),
         );
@@ -1006,6 +1125,7 @@ export default function ChatScreen() {
         };
 
         sendMessage(forwardedPayload);
+        restoreHiddenChat(target._id);
 
         if (target._id === contactId) {
           setMessages((prev) => [...prev, forwardedPayload]);
@@ -1019,7 +1139,7 @@ export default function ChatScreen() {
           : `Forwarded to ${targets.length} chats`,
       );
     },
-    [contactId, currentUserId, scrollToBottom, showToast],
+    [contactId, currentUserId, restoreHiddenChat, scrollToBottom, showToast],
   );
 
   const handlePickFromCamera = async () => {
@@ -1071,17 +1191,22 @@ export default function ChatScreen() {
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
+        mediaTypes: ['images', 'videos'],
         quality: 0.85,
       });
 
       if (!result.canceled && result.assets?.[0]) {
         const asset = result.assets[0];
+        const isVideo =
+          asset.type === 'video' ||
+          Boolean(asset.mimeType?.toLowerCase().startsWith('video/'));
         setPendingMedia({
-          kind: 'image',
+          kind: isVideo ? 'file' : 'image',
           uri: asset.uri,
-          name: asset.fileName || `image-${Date.now()}.jpg`,
-          mimeType: asset.mimeType || 'image/jpeg',
+          name:
+            asset.fileName ||
+            (isVideo ? `video-${Date.now()}.mp4` : `image-${Date.now()}.jpg`),
+          mimeType: asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg'),
           size: asset.fileSize,
           webFile: (asset as { file?: unknown }).file,
         });
@@ -1129,7 +1254,7 @@ export default function ChatScreen() {
     setPendingMedia(null);
     if (!currentUserId || !contactId) return;
 
-    const tempId = `temp-${Date.now()}`;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const activeReply = replyingTo;
     setReplyingTo(null);
 
@@ -1176,17 +1301,24 @@ export default function ChatScreen() {
     }
 
     const uploadedData = uploadRes.data;
+    logUserActivity('API', 'Media upload completed; waiting for message save confirmation', {
+      clientTempId: tempId,
+      fileName: uploadedData.fileName,
+      fileSize: uploadedData.fileSize,
+      mimeType: uploadedData.mimeType,
+      mediaUrl: uploadedData.mediaUrl,
+    });
     setMessages((prev) =>
       prev.map((m) =>
         m._id === tempId
           ? {
-              ...m,
-              mediaUrl: uploadedData.mediaUrl,
-              fileName: uploadedData.fileName,
-              fileSize: uploadedData.fileSize,
-              mimeType: uploadedData.mimeType,
-              isUploading: false,
-            }
+            ...m,
+            mediaUrl: uploadedData.mediaUrl,
+            fileName: uploadedData.fileName,
+            fileSize: uploadedData.fileSize,
+            mimeType: uploadedData.mimeType,
+            isUploading: true,
+          }
           : m,
       ),
     );
@@ -1197,8 +1329,9 @@ export default function ChatScreen() {
       fileName: uploadedData.fileName,
       fileSize: uploadedData.fileSize,
       mimeType: uploadedData.mimeType,
-      isUploading: false,
+      isUploading: true,
     });
+    restoreHiddenChat(contactId);
   };
 
   const startVoiceRecording = useCallback(async () => {
@@ -1252,7 +1385,7 @@ export default function ChatScreen() {
       isRecordingActiveRef.current = true;
       recordingStartTimeRef.current = Date.now();
       setIsRecordingUI(true);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => { });
       audioRecorder.record();
     } catch (err: unknown) {
       isRecordingActiveRef.current = false;
@@ -1302,24 +1435,24 @@ export default function ChatScreen() {
       }
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-        () => {},
+        () => { },
       );
 
       const rawSamples = waveformSamplesRef.current;
       const sampledWaveform =
         rawSamples.length > 0
           ? Array.from({ length: 26 }, (_, i) => {
-              const idx = Math.floor((i / 26) * rawSamples.length);
-              return Number(
-                (rawSamples[Math.min(idx, rawSamples.length - 1)] || 0.3).toFixed(
-                  2,
-                ),
-              );
-            })
+            const idx = Math.floor((i / 26) * rawSamples.length);
+            return Number(
+              (rawSamples[Math.min(idx, rawSamples.length - 1)] || 0.3).toFixed(
+                2,
+              ),
+            );
+          })
           : undefined;
 
       const nowMs = Date.now();
-      const tempId = `temp-${nowMs}`;
+      const tempId = `temp-${nowMs}-${Math.random().toString(36).slice(2, 7)}`;
       const activeReply = replyingTo;
       setReplyingTo(null);
 
@@ -1370,15 +1503,22 @@ export default function ChatScreen() {
       }
 
       const uploaded = uploadRes.data;
+      logUserActivity('API', 'Voice note upload completed; waiting for message save confirmation', {
+        clientTempId: tempId,
+        fileName: optimisticAudioMsg.fileName,
+        fileSize: uploaded.fileSize,
+        mimeType: optimisticAudioMsg.mimeType,
+        mediaUrl: uploaded.mediaUrl,
+      });
       setMessages((prev) =>
         prev.map((m) =>
           m._id === tempId
             ? {
-                ...m,
-                mediaUrl: uploaded.mediaUrl,
-                fileSize: uploaded.fileSize,
-                isUploading: false,
-              }
+              ...m,
+              mediaUrl: uploaded.mediaUrl,
+              fileSize: uploaded.fileSize,
+              isUploading: true,
+            }
             : m,
         ),
       );
@@ -1387,14 +1527,16 @@ export default function ChatScreen() {
         ...optimisticAudioMsg,
         mediaUrl: uploaded.mediaUrl,
         fileSize: uploaded.fileSize,
-        isUploading: false,
+        isUploading: true,
       });
+      restoreHiddenChat(contactId);
     },
     [
       audioRecorder,
       contactId,
       currentUserId,
       replyingTo,
+      restoreHiddenChat,
       scrollToBottom,
       showToast,
       token,
@@ -1427,7 +1569,7 @@ export default function ChatScreen() {
           isCancelSlideRef.current = shouldCancel;
           setIsSlideCancelling(shouldCancel);
           if (shouldCancel) {
-            Haptics.selectionAsync().catch(() => {});
+            Haptics.selectionAsync().catch(() => { });
           }
         }
       },
@@ -1469,7 +1611,7 @@ export default function ChatScreen() {
       clearTimeout(typingTimeoutRef.current);
     }
 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
 
     logUserActivity('CHAT', `User sent message to "${contactName}"`, {
       to: contactName,
@@ -1478,7 +1620,7 @@ export default function ChatScreen() {
       text: trimmedMessage,
     });
 
-    const tempId = `temp-${Date.now()}`;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const activeReply = replyingTo;
     const newMessage: ChatMessage = {
       _id: tempId,
@@ -1495,6 +1637,9 @@ export default function ChatScreen() {
     };
 
     sendMessage(newMessage);
+    if (contactId) {
+      restoreHiddenChat(contactId);
+    }
     setMessages((previousMessages) => [...previousMessages, newMessage]);
 
     setMessageText('');
@@ -1506,31 +1651,30 @@ export default function ChatScreen() {
   const recordingSeconds = Math.floor(
     (recorderState.isRecording ? recorderState.durationMillis : 0) / 1000,
   );
-  const recordingTimerText = `${Math.floor(recordingSeconds / 60)}:${
-    recordingSeconds % 60 < 10 ? '0' : ''
-  }${recordingSeconds % 60}`;
+  const recordingTimerText = `${Math.floor(recordingSeconds / 60)}:${recordingSeconds % 60 < 10 ? '0' : ''
+    }${recordingSeconds % 60}`;
 
   const isPinned = Boolean(contactId && pinnedIds.includes(contactId));
   const isFav = Boolean(contactId && favoriteIds.includes(contactId));
 
   return (
     <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
+      style={[styles.safeArea, { backgroundColor: colors.bg.secondary }]}
       edges={['top', 'left', 'right']}
     >
-      <AuroraBackground subtle />
+      <AuroraBackground variant="chat" />
 
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
-        {/* Custom Glass Header */}
+        {/* Clean Commercial Chat Header */}
         <View
           style={[
             styles.header,
             {
-              backgroundColor: colors.bg.glass,
+              backgroundColor: colors.bg.secondary,
               borderBottomColor: colors.border.subtle,
               paddingHorizontal: spacing.md,
               paddingVertical: spacing.sm + 2,
@@ -1539,7 +1683,7 @@ export default function ChatScreen() {
           ]}
         >
           <IconButton
-            icon={<ChevronLeft size={21} color={colors.text.primary} />}
+            icon={<ChevronLeft size={21} color={colors.icon.primary} />}
             size={38}
             onPress={handleBack}
             accessibilityLabel="Back to chats"
@@ -1557,7 +1701,7 @@ export default function ChatScreen() {
             <Avatar
               name={contactName}
               avatarUrl={contactAvatar}
-              size={42}
+              size={40}
               isOnline={isContactOnline}
             />
 
@@ -1576,7 +1720,7 @@ export default function ChatScreen() {
                       {
                         backgroundColor: isContactTyping
                           ? colors.accent.primary
-                          : colors.accent.secondary,
+                          : colors.accent.bright,
                       },
                       statusDotStyle,
                     ]}
@@ -1589,8 +1733,8 @@ export default function ChatScreen() {
                       color: isContactTyping
                         ? colors.accent.primary
                         : isContactOnline
-                        ? colors.accent.secondary
-                        : colors.text.muted,
+                          ? colors.accent.secondary
+                          : colors.text.secondary,
                       fontWeight: isContactTyping || isContactOnline ? '600' : '500',
                     },
                   ]}
@@ -1599,8 +1743,8 @@ export default function ChatScreen() {
                   {isContactTyping
                     ? 'typing...'
                     : isContactOnline
-                    ? 'online'
-                    : formatLastSeen(contactLastSeen)}
+                      ? 'online'
+                      : formatLastSeen(contactLastSeen)}
                 </Text>
               </View>
             </View>
@@ -1608,19 +1752,43 @@ export default function ChatScreen() {
 
           <View style={[styles.headerActions, { gap: spacing.xs + 2 }]}>
             <IconButton
-              icon={<Video size={17} color={colors.text.primary} />}
+              icon={<Video size={17} color={colors.icon.primary} />}
               size={36}
-              onPress={() => showToast(`Video call with ${contactName} starting soon`)}
+              onPress={() => {
+                if (!contactId) return;
+                startOutgoingCall(
+                  {
+                    id: contactId,
+                    fullName: contactName,
+                    name: contactName,
+                    userId: contactHandle,
+                    avatarUrl: contactAvatar,
+                  },
+                  'video',
+                );
+              }}
               accessibilityLabel="Video call"
             />
             <IconButton
-              icon={<Phone size={17} color={colors.text.primary} />}
+              icon={<Phone size={17} color={colors.icon.primary} />}
               size={36}
-              onPress={() => showToast(`Voice call with ${contactName} starting soon`)}
+              onPress={() => {
+                if (!contactId) return;
+                startOutgoingCall(
+                  {
+                    id: contactId,
+                    fullName: contactName,
+                    name: contactName,
+                    userId: contactHandle,
+                    avatarUrl: contactAvatar,
+                  },
+                  'voice',
+                );
+              }}
               accessibilityLabel="Voice call"
             />
             <IconButton
-              icon={<MoreVertical size={17} color={colors.text.primary} />}
+              icon={<MoreVertical size={17} color={colors.icon.primary} />}
               size={36}
               onPress={() => setIsMoreMenuVisible(true)}
               accessibilityLabel="More options"
@@ -1663,6 +1831,11 @@ export default function ChatScreen() {
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          onLayout={() => {
+            if (isKeyboardVisible) {
+              scrollViewRef.current?.scrollToEnd({ animated: false });
+            }
+          }}
           onContentSizeChange={() => {
             if (isInitialLoadRef.current) {
               scrollViewRef.current?.scrollToEnd({ animated: false });
@@ -1673,9 +1846,12 @@ export default function ChatScreen() {
             style={[
               styles.encryptionCard,
               {
-                backgroundColor: 'transparent',
+                backgroundColor: colors.bg.secondary,
+                borderColor: colors.border.subtle,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderRadius: radius.full,
                 paddingHorizontal: spacing.md,
-                paddingVertical: spacing.xs,
+                paddingVertical: spacing.xs + 1,
                 marginBottom: spacing.md,
               },
             ]}
@@ -1683,7 +1859,7 @@ export default function ChatScreen() {
             <Text
               style={[
                 typography.micro,
-                { color: colors.text.muted, textAlign: 'center' },
+                { color: colors.text.secondary, textAlign: 'center' },
               ]}
             >
               Real-time Socket.IO session
@@ -1727,25 +1903,25 @@ export default function ChatScreen() {
               style={[
                 styles.placeholderCard,
                 {
-                  backgroundColor: colors.bg.glass,
+                  backgroundColor: colors.bg.secondary,
                   borderColor: colors.border.subtle,
                   borderRadius: radius.xl,
                   padding: spacing.xl,
                 },
               ]}
             >
-              <LinearGradient
-                colors={[
-                  colors.accent.primarySoft,
-                  colors.accent.secondarySoft,
-                ]}
+              <View
                 style={[
                   styles.emptyIconCircle,
-                  { borderRadius: radius.lg, marginBottom: spacing.md },
+                  {
+                    backgroundColor: colors.accent.primarySoft,
+                    borderRadius: radius.full,
+                    marginBottom: spacing.md,
+                  },
                 ]}
               >
-                <Sparkles size={26} color={colors.accent.secondary} />
-              </LinearGradient>
+                <Sparkles size={26} color={colors.icon.accent} />
+              </View>
               <Text
                 style={[
                   typography.h2,
@@ -1764,7 +1940,7 @@ export default function ChatScreen() {
                   { color: colors.text.secondary, textAlign: 'center' },
                 ]}
               >
-                Send a message, photo, file, or voice note to start your conversation.
+                Send a message, photo, video, document, or voice note to start your conversation.
               </Text>
             </View>
           )}
@@ -1776,6 +1952,15 @@ export default function ChatScreen() {
               );
               const msgId =
                 message._id || message.id || `${message.createdAt}-${index}`;
+              const currentDateKey = new Date(message.createdAt).toDateString();
+              const prevDateKey =
+                index > 0
+                  ? new Date(messages[index - 1].createdAt).toDateString()
+                  : null;
+              const dateSeparator =
+                currentDateKey !== prevDateKey
+                  ? formatDateSeparatorLabel(message.createdAt)
+                  : '';
 
               return (
                 <View
@@ -1784,6 +1969,34 @@ export default function ChatScreen() {
                     messagePositionsRef.current[msgId] = e.nativeEvent.layout.y;
                   }}
                 >
+                  {dateSeparator ? (
+                    <View style={styles.dateSeparatorWrap}>
+                      <View
+                        style={[
+                          styles.dateSeparatorPill,
+                          {
+                            backgroundColor: colors.bg.secondary,
+                            borderColor: colors.border.subtle,
+                            borderRadius: radius.full,
+                            paddingHorizontal: spacing.md,
+                            paddingVertical: spacing.xs,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            typography.micro,
+                            {
+                              color: colors.text.secondary,
+                              fontWeight: '600',
+                            },
+                          ]}
+                        >
+                          {dateSeparator}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
                   <SwipeableMessage
                     enabled={
                       !message.isDeletedForEveryone && !message.isUploading
@@ -1829,11 +2042,11 @@ export default function ChatScreen() {
               },
             ]}
           >
-            <LinearGradient
-              colors={colors.accent.gradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 0, y: 1 }}
-              style={styles.replyBannerAccent}
+            <View
+              style={[
+                styles.replyBannerAccent,
+                { backgroundColor: colors.accent.primary },
+              ]}
             />
             <View
               style={[
@@ -1844,7 +2057,7 @@ export default function ChatScreen() {
               <Text
                 style={[
                   typography.micro,
-                  { color: colors.accent.secondary, fontWeight: '700' },
+                  { color: colors.accent.primary, fontWeight: '700' },
                 ]}
                 numberOfLines={1}
               >
@@ -1867,7 +2080,7 @@ export default function ChatScreen() {
               style={{ padding: spacing.sm }}
               onPress={() => setReplyingTo(null)}
             >
-              <X size={18} color={colors.text.secondary} />
+              <X size={18} color={colors.icon.secondary} />
             </Pressable>
           </View>
         ) : null}
@@ -1904,16 +2117,19 @@ export default function ChatScreen() {
           </Animated.View>
         ) : null}
 
-        {/* Floating Glassmorphic Input Bar */}
+        {/* Apple iOS WhatsApp Input Bar */}
         <View
           style={[
             styles.inputContainer,
             {
+              backgroundColor: isDark ? '#1C1C1E' : '#F6F6F6',
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.border.subtle,
               paddingHorizontal: spacing.md,
-              paddingTop: spacing.xs,
+              paddingTop: spacing.xs + 2,
               paddingBottom: isKeyboardVisible
                 ? spacing.sm
-                : Math.max(insets.bottom, spacing.md),
+                : Math.max(insets.bottom, spacing.sm + 2),
               gap: spacing.sm,
             },
           ]}
@@ -1985,14 +2201,13 @@ export default function ChatScreen() {
             <View
               style={[
                 styles.inputPill,
-                shadows.soft,
                 {
-                  backgroundColor: colors.bg.glassStrong,
+                  backgroundColor: isDark ? '#2C2C2E' : '#FFFFFF',
                   borderColor: colors.border.subtle,
-                  borderRadius: radius.xl,
+                  borderRadius: 22,
                   paddingLeft: spacing.sm,
                   paddingRight: spacing.sm,
-                  paddingVertical: spacing.xs,
+                  paddingVertical: spacing.xs + 1,
                 },
               ]}
             >
@@ -2008,8 +2223,8 @@ export default function ChatScreen() {
                   size={21}
                   color={
                     isEmojiTrayVisible
-                      ? colors.accent.secondary
-                      : colors.text.secondary
+                      ? colors.icon.accentSecondary
+                      : colors.icon.secondary
                   }
                 />
               </Pressable>
@@ -2050,7 +2265,7 @@ export default function ChatScreen() {
                 onPress={() => setIsAttachmentSheetVisible(true)}
                 accessibilityLabel="Attach media or file"
               >
-                <Paperclip size={20} color={colors.text.secondary} />
+                <Paperclip size={20} color={colors.icon.secondary} />
               </Pressable>
 
               {!messageText.trim() ? (
@@ -2062,7 +2277,7 @@ export default function ChatScreen() {
                   onPress={handlePickFromCamera}
                   accessibilityLabel="Take photo"
                 >
-                  <Camera size={20} color={colors.text.secondary} />
+                  <Camera size={20} color={colors.icon.secondary} />
                 </Pressable>
               ) : null}
             </View>
@@ -2072,7 +2287,7 @@ export default function ChatScreen() {
             <Animated.View entering={ZoomIn.duration(160)}>
               <Pressable
                 style={({ pressed }) => [
-                  shadows.glow,
+                  shadows.soft,
                   { borderRadius: radius.full },
                   pressed && styles.pressed,
                 ]}
@@ -2080,46 +2295,48 @@ export default function ChatScreen() {
                 disabled={!currentUserId}
                 accessibilityLabel="Send message"
               >
-                <LinearGradient
-                  colors={colors.accent.gradient}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
+                <View
                   style={[
                     styles.sendButton,
-                    { borderRadius: radius.full },
+                    {
+                      borderRadius: radius.full,
+                      backgroundColor: colors.accent.primary,
+                    },
                     !currentUserId && { opacity: 0.5 },
                   ]}
                 >
                   <Send size={19} color={colors.text.onAccent} />
-                </LinearGradient>
+                </View>
               </Pressable>
             </Animated.View>
           ) : (
             <View
               {...micPanHandlers}
               style={[
-                shadows.glow,
+                shadows.soft,
                 { borderRadius: radius.full },
                 isRecordingUI && { transform: [{ scale: 1.12 }] },
               ]}
               accessibilityLabel="Hold to record voice message"
             >
-              <LinearGradient
-                colors={
-                  isRecordingUI && isSlideCancelling
-                    ? [colors.status.error, '#DC2626']
-                    : colors.accent.gradient
-                }
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[styles.sendButton, { borderRadius: radius.full }]}
+              <View
+                style={[
+                  styles.sendButton,
+                  {
+                    borderRadius: radius.full,
+                    backgroundColor:
+                      isRecordingUI && isSlideCancelling
+                        ? colors.status.error
+                        : colors.accent.primary,
+                  },
+                ]}
               >
                 {isSlideCancelling ? (
                   <Trash2 size={20} color={colors.text.onAccent} />
                 ) : (
                   <Mic size={20} color={colors.text.onAccent} />
                 )}
-              </LinearGradient>
+              </View>
             </View>
           )}
         </View>
@@ -2176,7 +2393,7 @@ export default function ChatScreen() {
                 setIsContactInfoVisible(true);
               }}
             >
-              <Info size={19} color={colors.accent.secondary} />
+              <Info size={19} color={colors.icon.accentSecondary} />
               <Text style={[typography.body, { color: colors.text.primary }]}>
                 Contact info
               </Text>
@@ -2197,7 +2414,7 @@ export default function ChatScreen() {
                 setIsMoreMenuVisible(false);
               }}
             >
-              <Pin size={19} color={colors.accent.primary} />
+              <Pin size={19} color={colors.icon.accent} />
               <Text style={[typography.body, { color: colors.text.primary }]}>
                 {isPinned ? 'Unpin conversation' : 'Pin conversation'}
               </Text>
@@ -2274,12 +2491,17 @@ export default function ChatScreen() {
                 ]}
                 onPress={handlePickFromCamera}
               >
-                <LinearGradient
-                  colors={['#EC4899', '#8B5CF6']}
-                  style={[styles.attachmentCircle, { borderRadius: radius.lg }]}
+                <View
+                  style={[
+                    styles.attachmentCircle,
+                    {
+                      borderRadius: radius.full,
+                      backgroundColor: '#075E54',
+                    },
+                  ]}
                 >
                   <Camera size={24} color={colors.text.onAccent} />
-                </LinearGradient>
+                </View>
                 <Text
                   style={[typography.caption, { color: colors.text.secondary }]}
                 >
@@ -2295,16 +2517,21 @@ export default function ChatScreen() {
                 ]}
                 onPress={handlePickFromGallery}
               >
-                <LinearGradient
-                  colors={['#6C5CE7', '#00D9C0']}
-                  style={[styles.attachmentCircle, { borderRadius: radius.lg }]}
+                <View
+                  style={[
+                    styles.attachmentCircle,
+                    {
+                      borderRadius: radius.full,
+                      backgroundColor: '#128C7E',
+                    },
+                  ]}
                 >
                   <Images size={24} color={colors.text.onAccent} />
-                </LinearGradient>
+                </View>
                 <Text
                   style={[typography.caption, { color: colors.text.secondary }]}
                 >
-                  Gallery
+                  Photo / Video
                 </Text>
               </Pressable>
 
@@ -2316,12 +2543,17 @@ export default function ChatScreen() {
                 ]}
                 onPress={handlePickDocument}
               >
-                <LinearGradient
-                  colors={['#3B82F6', '#06B6D4']}
-                  style={[styles.attachmentCircle, { borderRadius: radius.lg }]}
+                <View
+                  style={[
+                    styles.attachmentCircle,
+                    {
+                      borderRadius: radius.full,
+                      backgroundColor: '#2E7D32',
+                    },
+                  ]}
                 >
                   <FileText size={24} color={colors.text.onAccent} />
-                </LinearGradient>
+                </View>
                 <Text
                   style={[typography.caption, { color: colors.text.secondary }]}
                 >
@@ -2358,7 +2590,7 @@ export default function ChatScreen() {
             ]}
           >
             <IconButton
-              icon={<X size={22} color={colors.text.primary} />}
+              icon={<X size={22} color={colors.icon.primary} />}
               onPress={() => setViewerImageUrl(null)}
               accessibilityLabel="Close image viewer"
             />
@@ -2422,8 +2654,8 @@ export default function ChatScreen() {
           isContactTyping
             ? 'typing...'
             : isContactOnline
-            ? 'online'
-            : formatLastSeen(contactLastSeen)
+              ? 'online'
+              : formatLastSeen(contactLastSeen)
         }
         isOnline={isContactOnline}
         messages={messages}
@@ -2455,7 +2687,14 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  dateSeparatorWrap: {
+    alignItems: 'center',
+    marginVertical: 10,
+  },
+  dateSeparatorPill: {
+    borderWidth: StyleSheet.hairlineWidth,
   },
   headerProfileTrigger: {
     flex: 1,

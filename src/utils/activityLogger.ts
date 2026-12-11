@@ -6,6 +6,7 @@ export type ActivityCategory =
   | 'NAV'
   | 'AUTH'
   | 'CHAT'
+  | 'CALL'
   | 'INTERACTION'
   | 'SOCKET'
   | 'API'
@@ -16,6 +17,7 @@ const CATEGORY_TAGS: Record<ActivityCategory, string> = {
   NAV: '🧭 [NAVIGATION]',
   AUTH: '🔐 [AUTH]',
   CHAT: '💬 [CHAT]',
+  CALL: '📞 [CALL]',
   INTERACTION: '👆 [INTERACTION]',
   SOCKET: '⚡ [SOCKET]',
   API: '🌐 [API]',
@@ -46,7 +48,14 @@ export function logUserActivity(
  * Highlighted auth error logger - formats errors prominently so they are immediately visible.
  */
 export function logAuthError(
-  action: 'LOGIN' | 'SIGNUP' | 'AUTH_CHECK' | 'VERIFY_EMAIL',
+  action:
+    | 'LOGIN'
+    | 'SIGNUP'
+    | 'AUTH_CHECK'
+    | 'VERIFY_EMAIL'
+    | 'MOBILE_OTP_SEND'
+    | 'MOBILE_OTP_VERIFY'
+    | 'VERIFY_MOBILE',
   errorMessage: string,
   extraDetails?: Record<string, any>
 ): void {
@@ -61,7 +70,13 @@ export function logAuthError(
  * Highlighted auth success logger.
  */
 export function logAuthSuccess(
-  action: 'LOGIN' | 'SIGNUP' | 'VERIFY_EMAIL',
+  action:
+    | 'LOGIN'
+    | 'SIGNUP'
+    | 'VERIFY_EMAIL'
+    | 'MOBILE_OTP_SEND'
+    | 'MOBILE_OTP_VERIFY'
+    | 'VERIFY_MOBILE',
   message: string,
   extraDetails?: Record<string, any>
 ): void {

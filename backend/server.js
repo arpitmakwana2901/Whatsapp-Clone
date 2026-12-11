@@ -9,14 +9,27 @@ require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 const connection = require("./config/db");
 const authRoute = require("./routes/authRoute");
+const mobileAuthRoute = require("./routes/mobileAuthRoute");
 const userRoute = require("./routes/userRoute");
 const productRouter = require("./routes/productRoute");
 const messageRoute = require("./routes/messageRoute");
+const callRoute = require("./routes/callRoute");
+const statusRoute = require("./routes/statusRoute");
+const aiRoute = require("./routes/aiRoute");
+const CallModel = require("./model/callModel");
 const MessageModel = require("./model/messageModel");
 const UserModel = require("./model/userModel");
 const { formatMessagePayload } = require("./utils/messageFormatter");
 const { deleteMessageAction, reactMessageAction } = require("./services/messageActions");
 const { sendMessagePushNotification } = require("./services/pushService");
+const {
+  initiateCall,
+  acceptCall,
+  rejectCall,
+  endCall,
+  handleUserDisconnectCallCleanup,
+  syncPendingIncomingCallOnConnect,
+} = require("./services/callService");
 
 const app = express();
 const server = http.createServer(app);
@@ -51,7 +64,15 @@ app.set("io", io);
 // Middlewares
 app.use(cors());
 app.use(express.json());
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/uploads", (req, res, next) => {
+  const mediaPath = req.originalUrl;
+  res.on("finish", () => {
+    console.log(
+      `[MEDIA DOWNLOAD] ${res.statusCode} ${mediaPath} (${res.getHeader("content-length") || 0} bytes)`
+    );
+  });
+  next();
+}, express.static(path.join(__dirname, "uploads")));
 
 // Health check endpoints
 app.get("/", (req, res) => {
@@ -71,9 +92,15 @@ app.get("/health", (req, res) => {
 
 // Authentication and Application Routes
 app.use("/auth", authRoute);
+app.use("/mobile-auth", mobileAuthRoute);
 app.use("/user", userRoute);
 app.use("/messages", messageRoute);
 app.use("/message", messageRoute);
+app.use("/calls", callRoute);
+app.use("/call", callRoute);
+app.use("/statuses", statusRoute);
+app.use("/status", statusRoute);
+app.use("/ai", aiRoute);
 app.use("/product", productRouter);
 
 // JSON error handler (e.g. Multer upload errors)
@@ -193,16 +220,27 @@ io.on("connection", (socket) => {
         }
 
         for (const [sId, msgIds] of senderGroup.entries()) {
+          const senderSockets = io.sockets.adapter.rooms.get(sId)?.size || 0;
           io.to(sId).emit("messages_delivered", {
             senderId: sId,
             receiverId: userId,
             messageIds: msgIds,
             status: "delivered",
           });
+          console.log(
+            `[TICK] ✓✓ Emitted "messages_delivered" on reconnect: sender=${sId} (sockets=${senderSockets}), receiver=${userId}, count=${msgIds.length}`
+          );
         }
       }
     } catch (err) {
       console.error("[SOCKET DB] ❌ Failed to update pending undelivered messages on connection:", err.message);
+    }
+
+    // Re-emit any pending ringing incoming call to newly connected receiver socket
+    try {
+      await syncPendingIncomingCallOnConnect({ userId, socket });
+    } catch (err) {
+      console.error("[CALL] ❌ Failed to sync pending incoming call on connection:", err.message);
     }
   })();
 
@@ -238,7 +276,15 @@ io.on("connection", (socket) => {
 
   // Handle incoming private message with MongoDB persistence
   socket.on("send_message", async (messageData) => {
-    console.log(`[SOCKET] 📨 Incoming message from ${userId}:`, messageData);
+    console.log(`[SOCKET] 📨 Incoming message from ${userId}:`, {
+      messageType: messageData?.messageType || "text",
+      receiverId: messageData?.receiverId || messageData?.recipientId,
+      mediaUrl: messageData?.mediaUrl || null,
+      fileName: messageData?.fileName || null,
+      fileSize: messageData?.fileSize ?? null,
+      mimeType: messageData?.mimeType || null,
+      clientTempId: messageData?.clientTempId || messageData?.id || messageData?._id,
+    });
 
     const allowedTypes = new Set(["text", "image", "file", "audio"]);
     const messageType = allowedTypes.has(messageData?.messageType)
@@ -316,7 +362,9 @@ io.on("connection", (socket) => {
       });
 
       const savedMessage = await newMessage.save();
-      console.log(`[SOCKET DB] 💾 Message saved to MongoDB (ID: ${savedMessage._id}, type: ${messageType}, status: "sent")`);
+      console.log(
+        `[TICK] ✓ Message saved status="sent": id=${savedMessage._id}, clientTempId=${clientTempId || "none"}, sender=${socket.userId}, receiver=${receiverId}`
+      );
 
       // 3. Prepare payload for real-time delivery
       const messagePayload = formatMessagePayload(savedMessage, {
@@ -342,16 +390,56 @@ io.on("connection", (socket) => {
           messagePayload.senderHandle = senderProfile.userId || "";
         }
 
+        const receiverSocketCount =
+          io.sockets.adapter.rooms.get(messagePayload.receiverId)?.size || 0;
         io.to(messagePayload.receiverId).emit("receive_message", messagePayload);
+        console.log(
+          `[MEDIA DELIVERY] Emitted message=${messagePayload._id} type=${messagePayload.messageType} receiver=${messagePayload.receiverId} receiverSockets=${receiverSocketCount} mediaUrl=${messagePayload.mediaUrl || "none"} fileName=${messagePayload.fileName || "none"} mimeType=${messagePayload.mimeType || "none"}`
+        );
       }
 
       // Log delivery status & send push notification if receiver is offline/backgrounded
       const receiverRoom = io.sockets.adapter.rooms.get(messagePayload.receiverId);
       const activeCount = receiverRoom ? receiverRoom.size : 0;
       if (activeCount > 0) {
-        console.log(`[SOCKET] ✉️ Delivered to room "${messagePayload.receiverId}" (${activeCount} active socket(s))`);
+        console.log(
+          `[SOCKET] ✉️ Delivered to room "${messagePayload.receiverId}" (${activeCount} active socket(s))`
+        );
+        // Fallback for killed/backgrounded apps whose TCP socket has not yet timed out:
+        // if receiver does not acknowledge delivery within 2.5s, dispatch remote push.
+        if (messagePayload.receiverId !== socket.userId) {
+          const fallbackTimer = setTimeout(async () => {
+            try {
+              const latest = await MessageModel.findById(savedMessage._id)
+                .select("status")
+                .lean();
+              if (latest && latest.status === "sent") {
+                console.log(
+                  `[PUSH] ⏱️ Message ${savedMessage._id} still "sent" after 2500ms (stale/killed socket suspected for receiver=${messagePayload.receiverId}); dispatching push fallback`
+                );
+                await sendMessagePushNotification({
+                  senderId: socket.userId,
+                  receiverId: messagePayload.receiverId,
+                  messagePayload,
+                  savedMessage,
+                  sender: senderProfile,
+                });
+              }
+            } catch (fallbackErr) {
+              console.error(
+                `[PUSH] ❌ Undelivered fallback check failed for message ${savedMessage._id}:`,
+                fallbackErr.message
+              );
+            }
+          }, 2500);
+          if (typeof fallbackTimer.unref === "function") {
+            fallbackTimer.unref();
+          }
+        }
       } else {
-        console.log(`[SOCKET] ℹ️ Receiver "${messagePayload.receiverId}" is offline; message saved safely in MongoDB as "sent"`);
+        console.log(
+          `[SOCKET] ℹ️ Receiver "${messagePayload.receiverId}" is offline; message saved safely in MongoDB as "sent"`
+        );
         if (messagePayload.receiverId !== socket.userId) {
           sendMessagePushNotification({
             senderId: socket.userId,
@@ -359,7 +447,9 @@ io.on("connection", (socket) => {
             messagePayload,
             savedMessage,
             sender: senderProfile,
-          }).catch(() => {});
+          }).catch((pushErr) => {
+            console.error("[PUSH] ❌ Offline message push failed:", pushErr?.message || pushErr);
+          });
         }
       }
     } catch (dbError) {
@@ -429,15 +519,23 @@ io.on("connection", (socket) => {
       if (message.status === "sent") {
         message.status = "delivered";
         await message.save();
-        console.log(`[SOCKET DB] 📦 Message ${messageId} marked "delivered" in MongoDB`);
+        const senderIdStr = message.senderId.toString();
+        const senderSockets = io.sockets.adapter.rooms.get(senderIdStr)?.size || 0;
+        console.log(
+          `[TICK] ✓✓ Message ${messageId} marked "delivered" (sender=${senderIdStr}, receiver=${socket.userId}, senderSockets=${senderSockets})`
+        );
 
         // Notify sender in their private room (Requirement 7)
-        io.to(message.senderId.toString()).emit("message_status_update", {
+        io.to(senderIdStr).emit("message_status_update", {
           messageId: message._id.toString(),
           status: "delivered",
-          senderId: message.senderId.toString(),
+          senderId: senderIdStr,
           receiverId: message.receiverId.toString(),
         });
+      } else {
+        console.log(
+          `[TICK] ℹ️ Ignored "message_delivered" for ${messageId}: already status="${message.status}"`
+        );
       }
     } catch (err) {
       console.error("[SOCKET DB] ❌ Error marking message delivered:", err.message);
@@ -465,20 +563,36 @@ io.on("connection", (socket) => {
       }
 
       const unreadMessages = await MessageModel.find(query);
-      if (unreadMessages.length === 0) return;
+      if (unreadMessages.length === 0) {
+        console.log(
+          `[TICK] ℹ️ mark_messages_seen: no unread messages for receiver=${socket.userId}, contact=${contactId || "n/a"}`
+        );
+        return;
+      }
 
       const messageIds = unreadMessages.map((m) => m._id.toString());
       const senderIds = [...new Set(unreadMessages.map((m) => m.senderId.toString()))];
 
-      await MessageModel.updateMany(query, { $set: { status: "seen" } });
+      // Respect receiver's read receipts privacy setting before updating & notifying senders
+      const reader = await UserModel.findById(socket.userId, "showReadReceipts").lean();
+      const showReadReceipts = reader?.showReadReceipts !== false;
+
+      await MessageModel.updateMany(
+        { _id: { $in: unreadMessages.map((m) => m._id) } },
+        {
+          $set: {
+            status: "seen",
+            readReceiptSuppressed: !showReadReceipts,
+          },
+        }
+      );
       console.log(
-        `[SOCKET DB] 👁️ Marked ${messageIds.length} message(s) as "seen" in MongoDB for receiver ${socket.userId}`
+        `[TICK] 👁️ Marked ${messageIds.length} message(s) as "seen" (receiver=${socket.userId}, showReadReceipts=${showReadReceipts}, senders=${senderIds.join(",")})`
       );
 
-      // Respect receiver's read receipts privacy setting before notifying senders
-      const reader = await UserModel.findById(socket.userId, "showReadReceipts");
-      if (reader?.showReadReceipts !== false) {
+      if (showReadReceipts) {
         for (const sId of senderIds) {
+          const senderSockets = io.sockets.adapter.rooms.get(sId)?.size || 0;
           io.to(sId).emit("messages_seen", {
             byUserId: socket.userId,
             senderId: sId,
@@ -486,6 +600,9 @@ io.on("connection", (socket) => {
             messageIds: messageIds,
             status: "seen",
           });
+          console.log(
+            `[TICK] 🔵 Emitted "messages_seen" to sender=${sId} (sockets=${senderSockets}, count=${messageIds.length})`
+          );
         }
       }
     } catch (err) {
@@ -517,6 +634,86 @@ io.on("connection", (socket) => {
     });
   });
 
+  // -------------------------------------------------------------
+  // Voice & Video Call Signaling Events (Socket.IO)
+  // -------------------------------------------------------------
+  const runCallAction = async (actionFn, payload, ack, errorEventMessage) => {
+    try {
+      const result = await actionFn();
+      if (!result.success) {
+        console.warn(
+          `[CALL SOCKET] ⚠️ Action failed for user=${socket.userId} (socket=${socket.id}): status=${result.statusCode || 400}, reason=${result.reason || "none"}, callId=${result.callId || payload?.callId || "none"}, message=${result.message || errorEventMessage}`
+        );
+        socket.emit("call:error", {
+          message: result.message || errorEventMessage,
+          reason: result.reason,
+          callId: result.callId || payload?.callId,
+        });
+      }
+      if (typeof ack === "function") ack(result);
+    } catch (err) {
+      console.error(`[CALL SOCKET] ❌ ${errorEventMessage}:`, err.message);
+      const errRes = { success: false, message: errorEventMessage, error: err.message };
+      socket.emit("call:error", errRes);
+      if (typeof ack === "function") ack(errRes);
+    }
+  };
+
+  socket.on("call:initiate", (data, ack) => {
+    const targetId = data?.receiverId || data?.toUserId;
+    console.log(
+      `[CALL SOCKET] 📞 Received "call:initiate" from ${socket.userId} (socket=${socket.id}) -> receiver=${targetId}, type=${data?.callType}`
+    );
+    runCallAction(
+      () =>
+        initiateCall({
+          callerId: socket.userId,
+          receiverId: targetId,
+          callType: data?.callType,
+          io,
+        }),
+      data,
+      ack,
+      "Failed to initiate call"
+    );
+  });
+
+  socket.on("call:accept", (data, ack) => {
+    console.log(
+      `[CALL SOCKET] 🤝 Received "call:accept" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+    );
+    runCallAction(
+      () => acceptCall({ callId: data?.callId, userId: socket.userId, io }),
+      data,
+      ack,
+      "Failed to accept call"
+    );
+  });
+
+  socket.on("call:reject", (data, ack) => {
+    console.log(
+      `[CALL SOCKET] ❌ Received "call:reject" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+    );
+    runCallAction(
+      () => rejectCall({ callId: data?.callId, userId: socket.userId, io }),
+      data,
+      ack,
+      "Failed to reject call"
+    );
+  });
+
+  socket.on("call:end", (data, ack) => {
+    console.log(
+      `[CALL SOCKET] 📴 Received "call:end" from ${socket.userId} (socket=${socket.id}) for callId=${data?.callId}`
+    );
+    runCallAction(
+      () => endCall({ callId: data?.callId, userId: socket.userId, io }),
+      data,
+      ack,
+      "Failed to end call"
+    );
+  });
+
   socket.on("disconnect", async (reason) => {
     console.log(`[SOCKET] 🚪 Disconnected: ${userName} (${userId}) [Socket ID: ${socket.id}] [Reason: ${reason}]`);
 
@@ -530,6 +727,8 @@ io.on("connection", (socket) => {
         const lastSeenDate = new Date();
 
         try {
+          await handleUserDisconnectCallCleanup({ userId, io });
+
           // Store the lastSeen timestamp and isOnline=false in MongoDB
           const updatedUser = await UserModel.findByIdAndUpdate(
             userId,
@@ -572,6 +771,10 @@ server.listen(PORT, async () => {
 
     // Reset any stale isOnline statuses from previous server run to ensure clean state
     await UserModel.updateMany({ isOnline: true }, { isOnline: false, lastSeen: new Date() });
+    await CallModel.updateMany(
+      { status: { $in: ["ringing", "ongoing"] } },
+      { $set: { status: "ended", endedAt: new Date() } }
+    );
     console.log("[SERVER] ✅ Initialized: Stale online statuses reset to offline in MongoDB");
   } catch (error) {
     console.error("MongoDB connection error on startup:", error.message);

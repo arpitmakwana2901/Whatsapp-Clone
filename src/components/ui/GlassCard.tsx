@@ -9,25 +9,31 @@ interface GlassCardProps {
   padding?: number;
 }
 
+/**
+ * Apple iOS grouped inset surface card with clean 12px corners and hairline border.
+ */
 export const GlassCard: React.FC<GlassCardProps> = ({
   children,
   style,
   elevated = false,
   padding,
 }) => {
-  const { colors, radius, shadows, spacing } = useAuroraTheme();
+  const { colors, isDark, spacing } = useAuroraTheme();
 
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: elevated ? colors.bg.tertiary : colors.bg.glass,
-          borderColor: colors.border.subtle,
-          borderRadius: radius.lg,
+          backgroundColor: colors.bg.secondary,
+          borderColor: isDark
+            ? colors.border.subtle
+            : elevated
+              ? colors.border.medium
+              : colors.border.subtle,
+          borderRadius: 12,
           padding: padding ?? spacing.lg,
         },
-        shadows.card,
         style,
       ]}
     >
@@ -36,9 +42,11 @@ export const GlassCard: React.FC<GlassCardProps> = ({
   );
 };
 
+export const SurfaceCard = GlassCard;
+
 const styles = StyleSheet.create({
   card: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
 });

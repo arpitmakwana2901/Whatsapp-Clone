@@ -9,7 +9,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Check, Send } from 'lucide-react-native';
 import { fetchAllUsers, UserItem } from '@/services/userService';
 import { ChatMessage } from '@/services/socketService';
@@ -114,7 +113,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
           ]}
         >
           <IconButton
-            icon={<ArrowLeft size={20} color={colors.text.primary} />}
+            icon={<ArrowLeft size={20} color={colors.icon.primary} />}
             onPress={handleClose}
             accessibilityLabel="Close forward modal"
           />
@@ -256,19 +255,22 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
             <Pressable
               onPress={handleSendForward}
               style={({ pressed }) => [
-                shadows.glow,
+                shadows.soft,
                 { borderRadius: radius.full },
                 pressed && styles.pressed,
               ]}
             >
-              <LinearGradient
-                colors={colors.accent.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[styles.forwardFab, { borderRadius: radius.full }]}
+              <View
+                style={[
+                  styles.forwardFab,
+                  {
+                    borderRadius: radius.full,
+                    backgroundColor: colors.accent.primary,
+                  },
+                ]}
               >
                 <Send size={19} color={colors.text.onAccent} />
-              </LinearGradient>
+              </View>
             </Pressable>
           </View>
         ) : null}

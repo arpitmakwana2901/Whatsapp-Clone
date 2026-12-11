@@ -65,6 +65,7 @@ export interface ChatHistoryResponse {
 
 export interface ConversationSummary {
   contactId: string;
+  lastMessageId?: string;
   unreadCount: number;
   lastMessage: string;
   lastMessageAt: string | null;
@@ -303,6 +304,81 @@ export const uploadMediaFile = async (
     return {
       success: false,
       message: errorMessage,
+    };
+  }
+};
+
+export interface BulkChatActionResponse {
+  success: boolean;
+  message: string;
+  modifiedCount?: number;
+}
+
+/**
+ * Mark all unread incoming messages across all chats as seen.
+ */
+export const markAllChatsRead = async (
+  token?: string | null
+): Promise<BulkChatActionResponse> => {
+  if (!token) {
+    return { success: false, message: 'Authentication token is missing' };
+  }
+
+  const endpoint = `${API_BASE_URL}/messages/read-all`;
+  logUserActivity('API', 'Marking all chats as read', { endpoint });
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const data: BulkChatActionResponse = await response.json();
+    return data;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error?.message || 'Failed to mark all chats as read',
+    };
+  }
+};
+
+/**
+ * Delete selected (or all) conversations for the current user on the backend.
+ */
+export const deleteSelectedChats = async (
+  contactIds: string[],
+  token?: string | null,
+  deleteAll = false
+): Promise<BulkChatActionResponse> => {
+  if (!token) {
+    return { success: false, message: 'Authentication token is missing' };
+  }
+
+  const endpoint = `${API_BASE_URL}/messages/delete-chats`;
+  logUserActivity('API', 'Deleting selected chats on backend', {
+    endpoint,
+    count: contactIds.length,
+    deleteAll,
+  });
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ contactIds, deleteAll }),
+    });
+    const data: BulkChatActionResponse = await response.json();
+    return data;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error?.message || 'Failed to delete chats',
     };
   }
 };

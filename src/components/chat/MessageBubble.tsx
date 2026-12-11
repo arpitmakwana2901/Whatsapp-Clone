@@ -9,7 +9,6 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
 import * as Haptics from 'expo-haptics';
 import {
@@ -19,7 +18,9 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  Film,
   Forward,
+  Play,
 } from 'lucide-react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
@@ -58,6 +59,15 @@ const getReplySnippet = (
   return replyTo.text || '';
 };
 
+const isVideoAttachment = (
+  fileName?: string | null,
+  mimeType?: string | null,
+): boolean => {
+  if (mimeType?.toLowerCase().startsWith('video/')) return true;
+  if (fileName && /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(fileName)) return true;
+  return false;
+};
+
 const getFileExtensionLabel = (
   fileName?: string | null,
   mimeType?: string | null,
@@ -86,7 +96,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
     isHighlighted = false,
     index = 0,
   }) => {
-    const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
+    const { colors, isDark, radius, shadows, spacing, typography } = useAuroraTheme();
     const messageId = message._id || message.id || '';
     const resolvedMedia = resolveMediaUrl(message.mediaUrl);
     const messageType = message.messageType || 'text';
@@ -129,8 +139,23 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
         } else {
           await WebBrowser.openBrowserAsync(resolvedMedia);
         }
-      } catch {
-        Linking.openURL(resolvedMedia).catch(() => {});
+      } catch (error) {
+        console.warn('[MEDIA RENDER] Failed to open attachment in browser', {
+          messageId,
+          mediaUrl: resolvedMedia,
+          fileName: message.fileName,
+          mimeType: message.mimeType,
+          error,
+        });
+        Linking.openURL(resolvedMedia).catch((fallbackError) => {
+          console.error('[MEDIA RENDER] Attachment fallback download failed', {
+            messageId,
+            mediaUrl: resolvedMedia,
+            fileName: message.fileName,
+            mimeType: message.mimeType,
+            error: fallbackError,
+          });
+        });
       }
     };
 
@@ -139,28 +164,40 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
       minute: '2-digit',
     });
 
-    const primaryTextColor = isMine ? colors.text.onSent : colors.text.primary;
+    const primaryTextColor = isMine
+      ? colors.bubble.sentText
+      : colors.bubble.receivedText;
     const secondaryMetaColor = isMine
-      ? 'rgba(255, 255, 255, 0.78)'
-      : colors.text.muted;
+      ? colors.bubble.sentMeta
+      : colors.bubble.receivedMeta;
+    const replyBoxBg = isMine
+      ? colors.bubble.sentReplyBg
+      : colors.bubble.receivedReplyBg;
+    const replyBoxBorder = isMine
+      ? colors.bubble.sentBorder
+      : colors.bubble.receivedBorder;
+    const replySenderColor = isDark
+      ? colors.accent.bright
+      : colors.accent.primary;
+    const isVideo = isVideoAttachment(message.fileName, message.mimeType);
 
     const bubbleRadiusStyle = isMine
       ? {
-          borderTopLeftRadius: radius.xl - 4,
-          borderTopRightRadius: radius.xl - 4,
-          borderBottomLeftRadius: radius.xl - 4,
+          borderTopLeftRadius: radius.lg,
+          borderTopRightRadius: radius.lg,
+          borderBottomLeftRadius: radius.lg,
           borderBottomRightRadius: radius.xs,
         }
       : {
-          borderTopLeftRadius: radius.xl - 4,
-          borderTopRightRadius: radius.xl - 4,
-          borderBottomRightRadius: radius.xl - 4,
+          borderTopLeftRadius: radius.lg,
+          borderTopRightRadius: radius.lg,
+          borderBottomRightRadius: radius.lg,
           borderBottomLeftRadius: radius.xs,
         };
 
     const renderStatusTick = (status?: string) => {
       if (status === 'seen') {
-        return <CheckCheck size={14} color={colors.accent.secondary} />;
+        return <CheckCheck size={14} strokeWidth={2.4} color={colors.tick.read} />;
       }
       if (status === 'delivered') {
         return <CheckCheck size={14} color={secondaryMetaColor} />;
@@ -235,22 +272,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
               styles.replyBox,
               {
                 borderRadius: radius.sm + 2,
-                backgroundColor: isMine
-                  ? 'rgba(255, 255, 255, 0.16)'
-                  : colors.bg.tertiary,
-                borderColor: isMine
-                  ? 'rgba(255, 255, 255, 0.18)'
-                  : colors.border.subtle,
+                backgroundColor: replyBoxBg,
+                borderColor: replyBoxBorder,
                 marginBottom: spacing.sm,
               },
             ]}
             onPress={() => onPressReplyQuote(message.replyTo!.messageId)}
           >
-            <LinearGradient
-              colors={colors.accent.gradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 0, y: 1 }}
-              style={styles.replyAccentBar}
+            <View
+              style={[
+                styles.replyAccentBar,
+                { backgroundColor: colors.accent.primary },
+              ]}
             />
             <View
               style={[
@@ -262,7 +295,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
                 style={[
                   typography.micro,
                   {
-                    color: isMine ? colors.text.onSent : colors.accent.secondary,
+                    color: replySenderColor,
                     fontWeight: '700',
                     marginBottom: 1,
                   },
@@ -277,9 +310,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
                 style={[
                   typography.caption,
                   {
-                    color: isMine
-                      ? 'rgba(255, 255, 255, 0.85)'
-                      : colors.text.secondary,
+                    color: secondaryMetaColor,
                   },
                 ]}
                 numberOfLines={2}
@@ -310,6 +341,23 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
                 ]}
                 contentFit="cover"
                 transition={200}
+                onLoad={() => {
+                  console.info('[MEDIA RENDER] Image loaded', {
+                    messageId,
+                    mediaUrl: resolvedMedia,
+                    fileName: message.fileName,
+                    mimeType: message.mimeType,
+                  });
+                }}
+                onError={(event) => {
+                  console.error('[MEDIA RENDER] Image failed to load', {
+                    messageId,
+                    mediaUrl: resolvedMedia,
+                    fileName: message.fileName,
+                    mimeType: message.mimeType,
+                    error: event.error,
+                  });
+                }}
               />
               {message.isUploading ? (
                 <View style={[styles.uploadOverlay, { borderRadius: radius.md }]}>
@@ -341,56 +389,120 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
 
         {messageType === 'file' ? (
           <View style={styles.fileOuter}>
-            <Pressable
-              style={[
-                styles.fileCard,
-                {
-                  borderRadius: radius.md,
-                  padding: spacing.sm,
-                  gap: spacing.sm + 2,
-                  backgroundColor: isMine
-                    ? 'rgba(255, 255, 255, 0.16)'
-                    : colors.bg.tertiary,
-                },
-              ]}
-              onPress={handleOpenFile}
-              onLongPress={handleLongPress}
-              delayLongPress={280}
-            >
-              <LinearGradient
-                colors={colors.accent.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[styles.fileIconBox, { borderRadius: radius.sm + 2 }]}
+            {isVideo ? (
+              <Pressable
+                style={[
+                  styles.videoStage,
+                  {
+                    borderRadius: radius.md,
+                    borderColor: replyBoxBorder,
+                  },
+                ]}
+                onPress={handleOpenFile}
+                onLongPress={handleLongPress}
+                delayLongPress={280}
               >
-                {message.isUploading ? (
-                  <ActivityIndicator size="small" color={colors.text.onAccent} />
-                ) : (
-                  <FileText size={20} color={colors.text.onAccent} />
-                )}
-              </LinearGradient>
-              <View style={styles.fileInfo}>
-                <Text
+                <View style={styles.videoPlayCircle}>
+                  {message.isUploading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Play
+                      size={22}
+                      color="#FFFFFF"
+                      fill="#FFFFFF"
+                      style={{ marginLeft: 2 }}
+                    />
+                  )}
+                </View>
+
+                <View style={styles.videoBadge}>
+                  <Film size={12} color="#FFFFFF" />
+                  <Text
+                    style={[
+                      typography.micro,
+                      { color: '#FFFFFF', fontWeight: '600' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    VIDEO
+                    {message.fileSize
+                      ? ` • ${formatFileSize(message.fileSize)}`
+                      : ''}
+                  </Text>
+                </View>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={[
+                  styles.fileCard,
+                  {
+                    borderRadius: radius.md,
+                    padding: spacing.sm,
+                    gap: spacing.sm + 2,
+                    backgroundColor: replyBoxBg,
+                    borderColor: replyBoxBorder,
+                    borderWidth: StyleSheet.hairlineWidth,
+                  },
+                ]}
+                onPress={handleOpenFile}
+                onLongPress={handleLongPress}
+                delayLongPress={280}
+              >
+                <View
                   style={[
-                    typography.caption,
-                    { color: primaryTextColor, fontWeight: '600' },
-                  ]}
-                  numberOfLines={2}
-                >
-                  {message.fileName || 'Document'}
-                </Text>
-                <Text
-                  style={[
-                    typography.micro,
-                    { color: secondaryMetaColor, marginTop: 2 },
+                    styles.fileIconBox,
+                    {
+                      borderRadius: radius.sm + 2,
+                      backgroundColor: colors.accent.primary,
+                    },
                   ]}
                 >
-                  {getFileExtensionLabel(message.fileName, message.mimeType)}
-                  {message.fileSize ? ` • ${formatFileSize(message.fileSize)}` : ''}
-                </Text>
-              </View>
-              <ExternalLink size={16} color={secondaryMetaColor} />
-            </Pressable>
+                  {message.isUploading ? (
+                    <ActivityIndicator size="small" color={colors.text.onAccent} />
+                  ) : (
+                    <FileText size={20} color={colors.text.onAccent} />
+                  )}
+                </View>
+                <View style={styles.fileInfo}>
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: primaryTextColor, fontWeight: '600' },
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {message.fileName || 'Document'}
+                  </Text>
+                  <Text
+                    style={[
+                      typography.micro,
+                      { color: secondaryMetaColor, marginTop: 2 },
+                    ]}
+                  >
+                    {getFileExtensionLabel(message.fileName, message.mimeType)}
+                    {message.fileSize
+                      ? ` • ${formatFileSize(message.fileSize)}`
+                      : ''}
+                  </Text>
+                </View>
+                <ExternalLink size={16} color={secondaryMetaColor} />
+              </Pressable>
+            )}
+            {isVideo && message.fileName ? (
+              <Text
+                style={[
+                  typography.caption,
+                  {
+                    color: secondaryMetaColor,
+                    marginTop: spacing.xs,
+                    fontWeight: '500',
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {message.fileName}
+              </Text>
+            ) : null}
             {message.text ? (
               <Text
                 style={[
@@ -424,33 +536,83 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
           </Text>
         ) : null}
 
-        {/* Time + Checkmarks inside bubble bottom-right for sent; or bottom-right/below */}
-        {isMine ? (
-          <View style={[styles.messageMeta, { marginTop: spacing.xs }]}>
-            {message.uploadFailed ? (
-              <Text
-                style={[
-                  typography.micro,
-                  { color: colors.status.error, fontWeight: '700' },
-                ]}
-              >
-                Failed •{' '}
-              </Text>
-            ) : null}
-            <Text style={[typography.micro, { color: secondaryMetaColor }]}>
-              {timeString}
+        {/* Time + Checkmarks neatly aligned bottom-right inside both sent and received bubbles */}
+        <View style={[styles.messageMeta, { marginTop: spacing.xs }]}>
+          {isMine && message.uploadFailed ? (
+            <Text
+              style={[
+                typography.micro,
+                { color: colors.status.error, fontWeight: '700' },
+              ]}
+            >
+              Failed •{' '}
             </Text>
+          ) : null}
+          <Text style={[typography.micro, { color: secondaryMetaColor }]}>
+            {timeString}
+          </Text>
+          {isMine ? (
             <View style={styles.statusIndicator}>
-              {message.isUploading ? (
+              {message.isUploading ||
+              (!message.uploadFailed && messageId.startsWith('temp-')) ? (
                 <Clock size={12} color={secondaryMetaColor} />
               ) : (
                 renderStatusTick(message.status)
               )}
             </View>
-          </View>
-        ) : null}
+          ) : null}
+        </View>
       </>
     );
+
+    const renderReactionsRow = (alignRight: boolean) => {
+      if (groupedReactions.length === 0) return null;
+      return (
+        <View
+          style={[
+            styles.reactionsContainer,
+            alignRight ? styles.reactionsMine : styles.reactionsOther,
+          ]}
+        >
+          {groupedReactions.map((r) => (
+            <Pressable
+              key={r.emoji}
+              style={[
+                styles.reactionPill,
+                shadows.soft,
+                {
+                  backgroundColor: r.reactedByMe
+                    ? colors.accent.primarySoft
+                    : colors.bg.secondary,
+                  borderColor: r.reactedByMe
+                    ? colors.accent.primary
+                    : colors.border.medium,
+                  borderRadius: radius.full,
+                },
+              ]}
+              onPress={() => onReactionPress(message, r.emoji)}
+            >
+              <Text style={styles.reactionEmoji}>{r.emoji}</Text>
+              {r.count > 1 ? (
+                <Text
+                  style={[
+                    typography.micro,
+                    {
+                      color: r.reactedByMe
+                        ? colors.accent.primary
+                        : colors.text.secondary,
+                      fontWeight: '700',
+                    },
+                  ]}
+                >
+                  {r.count}
+                </Text>
+              ) : null}
+            </Pressable>
+          ))}
+        </View>
+      );
+    };
 
     return (
       <Animated.View
@@ -458,121 +620,36 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(
         style={[
           styles.outerWrapper,
           isMine ? styles.outerMine : styles.outerOther,
-          groupedReactions.length > 0
-            ? { marginBottom: spacing.xl }
-            : { marginBottom: spacing.sm },
+          { marginBottom: spacing.sm + 2 },
         ]}
       >
         <Pressable onLongPress={handleLongPress} delayLongPress={280}>
-          {isMine ? (
-            <LinearGradient
-              colors={colors.accent.sentGradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={[
-                styles.bubbleInner,
-                bubbleRadiusStyle,
-                shadows.soft,
-                {
-                  paddingHorizontal: spacing.md + 2,
-                  paddingTop: spacing.sm + 2,
-                  paddingBottom: spacing.sm,
-                },
-                isHighlighted && {
-                  borderWidth: 2,
-                  borderColor: colors.accent.secondary,
-                },
-              ]}
-            >
-              {renderBubbleBody()}
-            </LinearGradient>
-          ) : (
-            <View
-              style={[
-                styles.bubbleInner,
-                bubbleRadiusStyle,
-                shadows.soft,
-                {
-                  backgroundColor: colors.bg.secondary,
-                  borderWidth: 1,
-                  borderColor: isHighlighted
-                    ? colors.accent.secondary
-                    : colors.border.subtle,
-                  paddingHorizontal: spacing.md + 2,
-                  paddingTop: spacing.sm + 2,
-                  paddingBottom: spacing.sm + 1,
-                },
-                isHighlighted && { borderWidth: 2 },
-              ]}
-            >
-              {renderBubbleBody()}
-            </View>
-          )}
-        </Pressable>
-
-        {!isMine ? (
           <View
             style={[
-              styles.receivedTimeBelow,
+              styles.bubbleInner,
+              bubbleRadiusStyle,
+              shadows.soft,
               {
-                marginTop: spacing.xs,
-                marginLeft: spacing.xs,
-                marginBottom: groupedReactions.length > 0 ? spacing.sm : 0,
+                backgroundColor: isMine
+                  ? colors.bubble.sent
+                  : colors.bubble.received,
+                borderWidth: isHighlighted ? 2 : 1,
+                borderColor: isHighlighted
+                  ? colors.accent.bright
+                  : isMine
+                    ? colors.bubble.sentBorder
+                    : colors.bubble.receivedBorder,
+                paddingHorizontal: spacing.md,
+                paddingTop: spacing.sm + 1,
+                paddingBottom: spacing.xs + 3,
               },
             ]}
           >
-            <Text style={[typography.micro, { color: colors.text.muted }]}>
-              {timeString}
-            </Text>
+            {renderBubbleBody()}
           </View>
-        ) : null}
+        </Pressable>
 
-        {groupedReactions.length > 0 ? (
-          <View
-            style={[
-              styles.reactionsContainer,
-              isMine ? styles.reactionsMine : styles.reactionsOther,
-              !isMine && { bottom: 4 },
-            ]}
-          >
-            {groupedReactions.map((r) => (
-              <Pressable
-                key={r.emoji}
-                style={[
-                  styles.reactionPill,
-                  shadows.soft,
-                  {
-                    backgroundColor: r.reactedByMe
-                      ? colors.accent.primarySoft
-                      : colors.bg.secondary,
-                    borderColor: r.reactedByMe
-                      ? colors.accent.primary
-                      : colors.border.medium,
-                    borderRadius: radius.full,
-                  },
-                ]}
-                onPress={() => onReactionPress(message, r.emoji)}
-              >
-                <Text style={styles.reactionEmoji}>{r.emoji}</Text>
-                {r.count > 1 ? (
-                  <Text
-                    style={[
-                      typography.micro,
-                      {
-                        color: r.reactedByMe
-                          ? colors.accent.primary
-                          : colors.text.secondary,
-                        fontWeight: '700',
-                      },
-                    ]}
-                  >
-                    {r.count}
-                  </Text>
-                ) : null}
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
+        {renderReactionsRow(isMine)}
       </Animated.View>
     );
   },
@@ -648,6 +725,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  videoStage: {
+    width: 224,
+    height: 148,
+    backgroundColor: '#111B21',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  videoPlayCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(7, 94, 84, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoBadge: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(11, 20, 26, 0.78)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
   fileInfo: {
     flex: 1,
   },
@@ -657,10 +763,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignSelf: 'flex-end',
   },
-  receivedTimeBelow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   statusIndicator: {
     marginLeft: 4,
   },
@@ -668,14 +770,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 4,
-    position: 'absolute',
-    bottom: -14,
   },
   reactionsMine: {
-    right: 8,
+    alignSelf: 'flex-end',
+    marginTop: 4,
+    marginRight: 4,
   },
   reactionsOther: {
-    left: 8,
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    marginLeft: 4,
   },
   reactionPill: {
     flexDirection: 'row',

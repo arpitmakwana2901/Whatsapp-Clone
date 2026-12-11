@@ -7,6 +7,11 @@ const UserModel = require("../model/userModel");
 const PendingRegistrationModel = require("../model/pendingRegistrationModel");
 const { sendVerificationEmail } = require("../services/emailService");
 const { formatAuthUser } = require("../utils/userFormatter");
+const {
+  normalizeMobileNumber,
+  validateSimMobileNumber,
+  isValidMobileNumber,
+} = require("../utils/phoneValidation");
 
 // Helper to hash OTP using SHA-256
 const hashOtp = (otp) => {
@@ -43,6 +48,20 @@ const isValidUserId = (userId) => {
   return userIdRegex.test(userId);
 };
 
+// Helper: Build lookup variants with/without leading + for normalized mobile numbers
+const getMobileLookupCandidates = (normalizedMobile) => {
+  if (!normalizedMobile) return [];
+  const digitsOnly = normalizedMobile.replace(/\D/g, "");
+  return Array.from(
+    new Set([normalizedMobile, digitsOnly, `+${digitsOnly}`].filter(Boolean))
+  );
+};
+
+// Helper: Escape special regex characters for safe exact-match regex queries
+const escapeRegex = (value) => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
 /**
  * 1. POST /auth/register
  * Validates details, checks duplicate username & email,
@@ -51,28 +70,49 @@ const isValidUserId = (userId) => {
 const register = async (req, res) => {
   const timestamp = new Date().toLocaleTimeString();
   try {
-    const { fullName, userId, email, password, confirmPassword } = req.body;
+    const {
+      fullName,
+      userId,
+      email,
+      mobileNumber,
+      phoneNumber,
+      phone,
+      mobile,
+      password,
+      confirmPassword,
+    } = req.body;
+    const rawMobileNumber = mobileNumber ?? phoneNumber ?? phone ?? mobile;
     console.log(
-      `[AUTH] [${timestamp}] 📝 Registration request received for userId: "${userId}", email: "${email}"`
+      `[AUTH] [${timestamp}] 📝 Registration request received for userId: "${userId}", email: "${email}", mobile: "${rawMobileNumber}"`
     );
 
     // 1. Mandatory field check
-    if (!fullName || !userId || !email || !password) {
+    if (!fullName || !userId || !email || !rawMobileNumber || !password) {
       return res.status(400).json({
         success: false,
-        message: "Full Name, User ID, Email, and Password are required.",
+        message: "Full Name, User ID, Email, Mobile Number, and Password are required.",
       });
     }
 
     const trimmedFullName = fullName.trim();
     const normalizedUserId = userId.trim().toLowerCase();
     const normalizedEmail = email.trim().toLowerCase();
+    const normalizedMobile = normalizeMobileNumber(rawMobileNumber);
 
     // 2. Validate User ID format
     if (!isValidUserId(normalizedUserId)) {
       return res.status(400).json({
         success: false,
         message: "User ID must be 3-30 characters long and contain only letters, numbers, and underscores.",
+      });
+    }
+
+    // 3. Validate Mobile Number (original SIM-valid mobile number, max 10 local digits)
+    const mobileCheck = validateSimMobileNumber(normalizedMobile);
+    if (!mobileCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        message: mobileCheck.message,
       });
     }
 
@@ -109,9 +149,14 @@ const register = async (req, res) => {
       });
     }
 
-    // 5. Check if User ID or Email is already registered as an active verified user
+    // 5. Check if User ID, Email, or Mobile Number is already registered as an active verified user
+    const mobileCandidates = getMobileLookupCandidates(normalizedMobile);
     const existingUser = await UserModel.findOne({
-      $or: [{ userId: normalizedUserId }, { email: normalizedEmail }],
+      $or: [
+        { userId: normalizedUserId },
+        { email: normalizedEmail },
+        { mobileNumber: { $in: mobileCandidates } },
+      ],
     });
 
     if (existingUser) {
@@ -127,6 +172,12 @@ const register = async (req, res) => {
           message: "Email address is already registered. Please log in or use a different email.",
         });
       }
+      if (mobileCandidates.includes(existingUser.mobileNumber)) {
+        return res.status(409).json({
+          success: false,
+          message: "Mobile number is already registered. Please log in or use a different mobile number.",
+        });
+      }
     }
 
     // 6. Generate secure random 6-digit OTP
@@ -136,9 +187,13 @@ const register = async (req, res) => {
     // Hash password with bcrypt
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // 7. Remove any previous pending registration for this email or userId
+    // 7. Remove any previous pending registration for this email, userId, or mobile number
     await PendingRegistrationModel.deleteMany({
-      $or: [{ email: normalizedEmail }, { userId: normalizedUserId }],
+      $or: [
+        { email: normalizedEmail },
+        { userId: normalizedUserId },
+        { mobileNumber: { $in: mobileCandidates } },
+      ],
     });
 
     // 8. Create pending registration record
@@ -147,6 +202,7 @@ const register = async (req, res) => {
       fullName: trimmedFullName,
       userId: normalizedUserId,
       email: normalizedEmail,
+      mobileNumber: normalizedMobile,
       password: hashedPassword,
       otpHash,
       otpExpiresAt,
@@ -166,6 +222,7 @@ const register = async (req, res) => {
       message: "Registration initiated! A 6-digit verification code has been sent to your email.",
       email: normalizedEmail,
       userId: normalizedUserId,
+      mobileNumber: normalizedMobile,
     });
   } catch (error) {
     console.error(`[AUTH] [${timestamp}] 🚨 Error during registration:`, error.message);
@@ -244,14 +301,19 @@ const verifyEmail = async (req, res) => {
     }
 
     // OTP is valid! Check one final time for uniqueness in UserModel
+    const mobileCandidates = getMobileLookupCandidates(pending.mobileNumber);
     const existingActive = await UserModel.findOne({
-      $or: [{ userId: pending.userId }, { email: pending.email }],
+      $or: [
+        { userId: pending.userId },
+        { email: pending.email },
+        ...(mobileCandidates.length ? [{ mobileNumber: { $in: mobileCandidates } }] : []),
+      ],
     });
     if (existingActive) {
       await PendingRegistrationModel.deleteOne({ _id: pending._id });
       return res.status(409).json({
         success: false,
-        message: "An active account with this User ID or Email already exists. Please log in.",
+        message: "An active account with this User ID, Email, or Mobile Number already exists. Please log in.",
       });
     }
 
@@ -260,6 +322,7 @@ const verifyEmail = async (req, res) => {
       fullName: pending.fullName,
       userId: pending.userId,
       email: pending.email,
+      mobileNumber: pending.mobileNumber,
       password: pending.password,
       isEmailVerified: true,
     });
@@ -275,6 +338,7 @@ const verifyEmail = async (req, res) => {
         id: newUser._id,
         username: newUser.userId,
         email: newUser.email,
+        mobileNumber: newUser.mobileNumber,
         fullName: newUser.fullName,
         name: newUser.fullName,
       },
@@ -386,59 +450,103 @@ const resendOtp = async (req, res) => {
 
 /**
  * 4. POST /auth/login
- * Users must log in ONLY using:
- * - User ID / Username (userId)
+ * Users can log in using either:
+ * - User ID / Username (userId) OR Mobile Number (mobileNumber)
  * - Password
  * Email Address is NOT allowed as the login field!
  */
 const login = async (req, res) => {
   const timestamp = new Date().toLocaleTimeString();
   try {
-    const { userId, username, password } = req.body;
-    const identifier = (userId || username || "").toString().trim();
+    const {
+      identifier: rawIdentifierField,
+      userId,
+      username,
+      mobileNumber,
+      mobile,
+      phoneNumber,
+      phone,
+      password,
+    } = req.body;
+    const identifier = (
+      rawIdentifierField ??
+      userId ??
+      username ??
+      mobileNumber ??
+      mobile ??
+      phoneNumber ??
+      phone ??
+      ""
+    )
+      .toString()
+      .trim();
 
-    console.log(`[AUTH] [${timestamp}] 🔑 Login attempt for userId: "${identifier}"`);
+    console.log(`[AUTH] [${timestamp}] 🔑 Login attempt for identifier: "${identifier}"`);
 
     // 1. Validate fields
     if (!identifier || !password) {
       return res.status(400).json({
         success: false,
-        message: "User ID and password are required.",
+        message: "User ID or Mobile Number and password are required.",
       });
     }
 
-    // 2. Find user in UserModel by unique userId (case-insensitive)
-    const user = await UserModel.findOne({
-      userId: { $regex: new RegExp(`^${identifier}$`, "i") },
-    });
+    // 2. Find user in UserModel by unique userId (case-insensitive) or mobileNumber
+    const normalizedMobile = normalizeMobileNumber(identifier);
+    const looksLikePhone = /^(\+?\d[\d\s\-()]*)$/.test(identifier);
+    const mobileValidationInput =
+      !normalizedMobile.startsWith("+") && /^91\d{10}$/.test(normalizedMobile)
+        ? `+${normalizedMobile}`
+        : normalizedMobile;
+
+    if (looksLikePhone) {
+      const mobileCheck = validateSimMobileNumber(mobileValidationInput);
+      if (!mobileCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: mobileCheck.message,
+        });
+      }
+    }
+
+    const loginConditions = [
+      { userId: { $regex: new RegExp(`^${escapeRegex(identifier)}$`, "i") } },
+    ];
+    if (isValidMobileNumber(mobileValidationInput)) {
+      const mobileCandidates = getMobileLookupCandidates(mobileValidationInput);
+      loginConditions.push({ mobileNumber: { $in: mobileCandidates } });
+    }
+
+    const user = await UserModel.findOne({ $or: loginConditions });
 
     if (!user) {
-      console.warn(`[AUTH] [${timestamp}] ❌ Login failed: User ID "${identifier}" not found`);
+      console.warn(`[AUTH] [${timestamp}] ❌ Login failed: Identifier "${identifier}" not found`);
       return res.status(401).json({
         success: false,
-        message: "Invalid User ID or password.",
+        message: "Invalid User ID / Mobile Number or password.",
       });
     }
 
     // 3. Verify password using bcrypt.compare()
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
-      console.warn(`[AUTH] [${timestamp}] ❌ Login failed: Invalid password for userId "${identifier}"`);
+      console.warn(`[AUTH] [${timestamp}] ❌ Login failed: Invalid password for "${identifier}"`);
       return res.status(401).json({
         success: false,
-        message: "Invalid User ID or password.",
+        message: "Invalid User ID / Mobile Number or password.",
       });
     }
 
     // 4. Check whether email is verified
     if (!user.isEmailVerified) {
-      console.warn(`[AUTH] [${timestamp}] ⚠️ Login blocked: Email not verified for userId "${identifier}"`);
+      console.warn(`[AUTH] [${timestamp}] ⚠️ Login blocked: Email not verified for "${identifier}"`);
       return res.status(403).json({
         success: false,
         isEmailVerified: false,
         message: "Your email address is not verified. Please verify your email to log in.",
         email: user.email,
         userId: user.userId,
+        mobileNumber: user.mobileNumber || null,
       });
     }
 
@@ -450,6 +558,7 @@ const login = async (req, res) => {
         id: user._id,
         username: user.userId,
         email: user.email,
+        mobileNumber: user.mobileNumber || null,
         fullName: user.fullName || user.name,
         name: user.fullName || user.name,
       },

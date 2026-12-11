@@ -71,6 +71,9 @@ export interface MockCommunityGroup {
   unreadCount: number;
   lastActivity: string;
   tag: string;
+  announcementPreview?: string;
+  subgroups?: string[];
+  accentColor?: string;
 }
 
 export type { ChatMessage, ConversationSummary, MessageReaction, UserItem };

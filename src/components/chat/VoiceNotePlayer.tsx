@@ -62,7 +62,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
   onStartPlay,
   isUploading = false,
 }) => {
-  const { colors, radius, spacing, typography } = useAuroraTheme();
+  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
   const player = useAudioPlayer(audioUri || null, { updateInterval: 100 });
   const status = useAudioPlayerStatus(player);
   const [waveformWidth, setWaveformWidth] = useState(140);
@@ -139,11 +139,17 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
       ? status.currentTime
       : totalDuration;
 
-  const activeBarColor = isMine ? colors.text.onSent : colors.accent.secondary;
+  const activeBarColor = isMine
+    ? isDark
+      ? '#E9EDEF'
+      : colors.accent.primary
+    : colors.accent.primary;
   const inactiveBarColor = isMine
-    ? 'rgba(255, 255, 255, 0.34)'
+    ? isDark
+      ? 'rgba(233, 237, 239, 0.32)'
+      : 'rgba(7, 94, 84, 0.22)'
     : colors.border.medium;
-  const metaColor = isMine ? 'rgba(255, 255, 255, 0.8)' : colors.text.muted;
+  const metaColor = isMine ? colors.bubble.sentMeta : colors.bubble.receivedMeta;
 
   return (
     <View style={styles.container}>
@@ -152,9 +158,7 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
           styles.playBtn,
           {
             borderRadius: radius.full,
-            backgroundColor: isMine
-              ? 'rgba(255, 255, 255, 0.22)'
-              : colors.accent.primary,
+            backgroundColor: colors.accent.primary,
             marginRight: spacing.sm + 2,
           },
           pressed && styles.pressed,
@@ -166,21 +170,18 @@ export const VoiceNotePlayer: React.FC<VoiceNotePlayerProps> = ({
         }
       >
         {isUploading ? (
-          <ActivityIndicator
-            size="small"
-            color={isMine ? colors.text.onSent : colors.text.onAccent}
-          />
+          <ActivityIndicator size="small" color={colors.text.onAccent} />
         ) : status.playing ? (
           <Pause
             size={18}
-            color={isMine ? colors.text.onSent : colors.text.onAccent}
-            fill={isMine ? colors.text.onSent : colors.text.onAccent}
+            color={colors.text.onAccent}
+            fill={colors.text.onAccent}
           />
         ) : (
           <Play
             size={18}
-            color={isMine ? colors.text.onSent : colors.text.onAccent}
-            fill={isMine ? colors.text.onSent : colors.text.onAccent}
+            color={colors.text.onAccent}
+            fill={colors.text.onAccent}
             style={styles.playIconOffset}
           />
         )}

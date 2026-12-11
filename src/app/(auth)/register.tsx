@@ -1,9 +1,11 @@
 // src/app/(auth)/register.tsx
-// Registration Screen for TAVRA with Full Name, User ID, Password, and Confirm Password
+// Mobile Number Screen with Country Code Selector (+91 default), Full Name & Demo OTP Dispatch
 
 import React, { useEffect, useState } from 'react';
 import {
+  FlatList,
   Keyboard,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -11,78 +13,102 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import {
   AlertCircle,
-  AtSign,
-  Eye,
-  EyeOff,
-  Lock,
-  ShieldCheck,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Phone,
   User,
+  X,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 
-import { checkUserIdAvailability } from '@/services/authService';
+import { CountryCode } from 'libphonenumber-js/max';
+
 import { useAuroraTheme } from '@/theme';
 import { AuroraBackground } from '@/components/ui/AuroraBackground';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { GradientButton } from '@/components/ui/GradientButton';
+import { IconButton } from '@/components/ui/IconButton';
 import { logAuthError, logUserActivity } from '@/utils/activityLogger';
+import {
+  MAX_MOBILE_DIGITS,
+  sanitizeMobileDigitsInput,
+  validateSimMobileNumber,
+} from '@/utils/phoneValidation';
+
+interface CountryOption {
+  name: string;
+  dialCode: string;
+  isoCode: CountryCode;
+  flag: string;
+}
+
+const COUNTRY_CODES: CountryOption[] = [
+  { name: 'India', dialCode: '+91', isoCode: 'IN', flag: '🇮🇳' },
+  { name: 'United States', dialCode: '+1', isoCode: 'US', flag: '🇺🇸' },
+  { name: 'United Kingdom', dialCode: '+44', isoCode: 'GB', flag: '🇬🇧' },
+  { name: 'United Arab Emirates', dialCode: '+971', isoCode: 'AE', flag: '🇦🇪' },
+  { name: 'Australia', dialCode: '+61', isoCode: 'AU', flag: '🇦🇺' },
+  { name: 'Canada', dialCode: '+1', isoCode: 'CA', flag: '🇨🇦' },
+  { name: 'Singapore', dialCode: '+65', isoCode: 'SG', flag: '🇸🇬' },
+  { name: 'Germany', dialCode: '+49', isoCode: 'DE', flag: '🇩🇪' },
+  { name: 'Saudi Arabia', dialCode: '+966', isoCode: 'SA', flag: '🇸🇦' },
+];
 
 export default function RegisterScreen() {
   const router = useRouter();
   const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
 
   const [fullName, setFullName] = useState('');
-  const [userId, setUserId] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
-  const [isLoading, setIsLoading] = useState(false);
+  const [selectedCountry, setSelectedCountry] = useState<CountryOption>(
+    COUNTRY_CODES[0],
+  );
+  const [mobileDigits, setMobileDigits] = useState('');
+  const [isCountryModalVisible, setIsCountryModalVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
-    logUserActivity('NAV', 'User opened Registration screen');
+    logUserActivity('NAV', 'User opened Mobile Registration screen');
   }, []);
 
   const validateForm = (): string | null => {
     const trimmedFullName = fullName.trim();
-    const trimmedUserId = userId.trim();
+    const digitsOnly = sanitizeMobileDigitsInput(mobileDigits);
 
     if (!trimmedFullName) {
       return 'Please enter your Full Name.';
     }
-    if (!trimmedUserId) {
-      return 'Please choose a User ID (Username).';
+    if (trimmedFullName.length < 2) {
+      return 'Full Name must be at least 2 characters long.';
     }
-    const userIdRegex = /^[a-zA-Z0-9_]{3,30}$/;
-    if (!userIdRegex.test(trimmedUserId)) {
-      return 'User ID must be 3-30 characters long and contain only letters, numbers, and underscores.';
+    if (!digitsOnly) {
+      return 'Please enter your Mobile Number.';
     }
-    if (!password) {
-      return 'Please enter a Password.';
+    if (selectedCountry.dialCode === '+91' && digitsOnly.length !== MAX_MOBILE_DIGITS) {
+      return 'Please enter a valid 10-digit Indian SIM mobile number.';
     }
-    if (password.length < 6) {
-      return 'Password must be at least 6 characters long.';
-    }
-    if (!confirmPassword) {
-      return 'Please confirm your Password.';
-    }
-    if (password !== confirmPassword) {
-      return 'Password and Confirm Password do not match.';
+
+    const fullNumber = `${selectedCountry.dialCode}${digitsOnly}`;
+    const phoneCheck = validateSimMobileNumber(fullNumber, selectedCountry.isoCode);
+    if (!phoneCheck.valid) {
+      return phoneCheck.message || 'Please enter an original, valid SIM mobile number.';
     }
 
     return null;
   };
 
-  const handleRegister = async () => {
+  const handleContinue = () => {
+    logUserActivity('INTERACTION', 'User tapped Continue (Next: Email Verification)', {
+      hasFullName: Boolean(fullName.trim()),
+      countryCode: selectedCountry.dialCode,
+      digitsLength: mobileDigits.replace(/\D/g, '').length,
+    });
     Keyboard.dismiss();
+
     const validationError = validateForm();
     if (validationError) {
       setErrorMessage(validationError);
@@ -91,58 +117,18 @@ export default function RegisterScreen() {
     }
 
     const trimmedFullName = fullName.trim();
-    const trimmedUserId = userId.trim().toLowerCase();
+    const digitsOnly = mobileDigits.replace(/\D/g, '');
+    const fullMobileNumber = `${selectedCountry.dialCode}${digitsOnly}`;
 
     setErrorMessage('');
-    setIsLoading(true);
-
-    try {
-      logUserActivity(
-        'AUTH',
-        `Checking User ID availability for "${trimmedUserId}"`,
-      );
-
-      const checkResult = await checkUserIdAvailability(trimmedUserId);
-      if (!checkResult.available) {
-        const errorMsg =
-          checkResult.message ||
-          'User ID is already taken. Please choose a different User ID.';
-        setErrorMessage(errorMsg);
-        logAuthError('SIGNUP', errorMsg);
-        setIsLoading(false);
-        return;
-      }
-
-      logUserActivity(
-        'NAV',
-        `Navigating to Email & OTP screen for "${trimmedUserId}"`,
-      );
-      router.push({
-        pathname: '/verify-email' as any,
-        params: {
-          fullName: trimmedFullName,
-          userId: trimmedUserId,
-          password: password,
-        },
-      });
-    } catch (error: unknown) {
-      const clientError =
-        error instanceof Error
-          ? error.message
-          : 'An unexpected error occurred.';
-      logAuthError('SIGNUP', `Client Exception: ${clientError}`);
-      setErrorMessage(clientError);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleNavigateToLogin = () => {
-    logUserActivity(
-      'INTERACTION',
-      'User clicked "Already have an account? Log in"',
-    );
-    router.replace('/login' as any);
+    logUserActivity('NAV', `Navigating to Email OTP Verification for "${fullMobileNumber}"`);
+    router.push({
+      pathname: '/verify-otp' as any,
+      params: {
+        fullName: trimmedFullName,
+        mobileNumber: fullMobileNumber,
+      },
+    });
   };
 
   return (
@@ -167,32 +153,13 @@ export default function RegisterScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.header, { marginBottom: spacing.xl }]}>
-          <View
-            style={[
-              styles.brandIconWrapper,
-              shadows.glow,
-              {
-                borderRadius: radius.xl,
-                marginBottom: spacing.md,
-                borderWidth: 1,
-                borderColor: colors.border.medium,
-                overflow: 'hidden',
-              },
-            ]}
-          >
-            <Image
-              source={require('@/assets/app_icon.png')}
-              style={styles.brandIconImage}
-              contentFit="cover"
-            />
-          </View>
           <Text
             style={[
               typography.h1,
               { color: colors.text.primary, marginBottom: spacing.xs },
             ]}
           >
-            Create Account
+            Welcome to TAVRA
           </Text>
           <Text
             style={[
@@ -204,7 +171,7 @@ export default function RegisterScreen() {
               },
             ]}
           >
-            Sign up with TAVRA to connect with friends
+            Enter your name and mobile number to continue
           </Text>
         </View>
 
@@ -255,21 +222,22 @@ export default function RegisterScreen() {
                 borderColor: colors.border.subtle,
                 borderRadius: radius.md,
                 paddingHorizontal: spacing.md,
-                marginBottom: spacing.md,
+                marginBottom: spacing.lg,
                 gap: spacing.sm,
               },
             ]}
           >
-            <User size={18} color={colors.text.muted} />
+            <User size={18} color={colors.icon.muted} />
             <TextInput
               style={[
                 typography.body,
                 styles.input,
                 { color: colors.text.primary },
               ]}
-              placeholder="e.g. John Doe"
+              placeholder="e.g. Arpit Patel"
               placeholderTextColor={colors.text.muted}
               autoCapitalize="words"
+              returnKeyType="next"
               value={fullName}
               onChangeText={(text) => {
                 setFullName(text);
@@ -288,185 +256,193 @@ export default function RegisterScreen() {
               },
             ]}
           >
-            User ID (Unique Username)
+            Mobile Number
           </Text>
-          <View
-            style={[
-              styles.inputContainer,
-              {
-                backgroundColor: colors.bg.secondary,
-                borderColor: colors.border.subtle,
-                borderRadius: radius.md,
-                paddingHorizontal: spacing.md,
-                gap: spacing.sm,
-              },
-            ]}
-          >
-            <AtSign size={18} color={colors.text.muted} />
-            <TextInput
-              style={[
-                typography.body,
-                styles.input,
-                { color: colors.text.primary },
-              ]}
-              placeholder="e.g. john_doe (letters, numbers, _)"
-              placeholderTextColor={colors.text.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={userId}
-              onChangeText={(text) => {
-                setUserId(text.toLowerCase().replace(/[^a-z0-9_]/g, ''));
-                if (errorMessage) setErrorMessage('');
+          <View style={[styles.phoneRow, { gap: spacing.sm }]}>
+            <Pressable
+              onPress={() => {
+                Keyboard.dismiss();
+                setIsCountryModalVisible(true);
               }}
-            />
+              style={({ pressed }) => [
+                styles.countryCodeBtn,
+                {
+                  backgroundColor: colors.bg.secondary,
+                  borderColor: colors.border.subtle,
+                  borderRadius: radius.md,
+                  paddingHorizontal: spacing.md,
+                  gap: 6,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+              accessibilityLabel="Select country code"
+            >
+              <Text style={{ fontSize: 16 }}>{selectedCountry.flag}</Text>
+              <Text
+                style={[
+                  typography.bodySemiBold,
+                  { color: colors.text.primary },
+                ]}
+              >
+                {selectedCountry.dialCode}
+              </Text>
+              <ChevronDown size={15} color={colors.icon.secondary} />
+            </Pressable>
+
+            <View
+              style={[
+                styles.inputContainer,
+                styles.phoneInputBox,
+                {
+                  backgroundColor: colors.bg.secondary,
+                  borderColor: colors.border.subtle,
+                  borderRadius: radius.md,
+                  paddingHorizontal: spacing.md,
+                  gap: spacing.sm,
+                },
+              ]}
+            >
+              <Phone size={18} color={colors.icon.muted} />
+              <TextInput
+                style={[
+                  typography.body,
+                  styles.input,
+                  { color: colors.text.primary },
+                ]}
+                placeholder={
+                  selectedCountry.dialCode === '+91'
+                    ? '10-digit SIM number'
+                    : 'Mobile number (max 10 digits)'
+                }
+                placeholderTextColor={colors.text.muted}
+                keyboardType="phone-pad"
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={MAX_MOBILE_DIGITS}
+                returnKeyType="done"
+                onSubmitEditing={handleContinue}
+                value={mobileDigits}
+                onChangeText={(text) => {
+                  setMobileDigits(sanitizeMobileDigitsInput(text));
+                  if (errorMessage) setErrorMessage('');
+                }}
+              />
+            </View>
           </View>
           <Text
             style={[
               typography.micro,
               {
                 color: colors.text.muted,
-                marginTop: spacing.xs,
-                marginBottom: spacing.md,
+                marginTop: spacing.xs + 2,
               },
             ]}
           >
-            Used for login and identifying your account
+            Next, verify your email address to open TAVRA
           </Text>
-
-          <Text
-            style={[
-              typography.caption,
-              {
-                color: colors.text.primary,
-                fontWeight: '600',
-                marginBottom: spacing.xs + 2,
-              },
-            ]}
-          >
-            Password
-          </Text>
-          <View
-            style={[
-              styles.inputContainer,
-              {
-                backgroundColor: colors.bg.secondary,
-                borderColor: colors.border.subtle,
-                borderRadius: radius.md,
-                paddingHorizontal: spacing.md,
-                marginBottom: spacing.md,
-                gap: spacing.sm,
-              },
-            ]}
-          >
-            <Lock size={18} color={colors.text.muted} />
-            <TextInput
-              style={[
-                typography.body,
-                styles.input,
-                { color: colors.text.primary },
-              ]}
-              placeholder="At least 6 characters"
-              placeholderTextColor={colors.text.muted}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                if (errorMessage) setErrorMessage('');
-              }}
-            />
-            <Pressable
-              onPress={() => setShowPassword(!showPassword)}
-              hitSlop={10}
-              style={{ padding: spacing.xs }}
-            >
-              {showPassword ? (
-                <Eye size={18} color={colors.text.secondary} />
-              ) : (
-                <EyeOff size={18} color={colors.text.secondary} />
-              )}
-            </Pressable>
-          </View>
-
-          <Text
-            style={[
-              typography.caption,
-              {
-                color: colors.text.primary,
-                fontWeight: '600',
-                marginBottom: spacing.xs + 2,
-              },
-            ]}
-          >
-            Confirm Password
-          </Text>
-          <View
-            style={[
-              styles.inputContainer,
-              {
-                backgroundColor: colors.bg.secondary,
-                borderColor: colors.border.subtle,
-                borderRadius: radius.md,
-                paddingHorizontal: spacing.md,
-                gap: spacing.sm,
-              },
-            ]}
-          >
-            <ShieldCheck size={18} color={colors.text.muted} />
-            <TextInput
-              style={[
-                typography.body,
-                styles.input,
-                { color: colors.text.primary },
-              ]}
-              placeholder="Repeat your password"
-              placeholderTextColor={colors.text.muted}
-              secureTextEntry={!showConfirmPassword}
-              autoCapitalize="none"
-              value={confirmPassword}
-              onChangeText={(text) => {
-                setConfirmPassword(text);
-                if (errorMessage) setErrorMessage('');
-              }}
-            />
-            <Pressable
-              onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-              hitSlop={10}
-              style={{ padding: spacing.xs }}
-            >
-              {showConfirmPassword ? (
-                <Eye size={18} color={colors.text.secondary} />
-              ) : (
-                <EyeOff size={18} color={colors.text.secondary} />
-              )}
-            </Pressable>
-          </View>
 
           <GradientButton
-            label="Register"
-            loading={isLoading}
-            loadingLabel="Checking details..."
-            onPress={handleRegister}
+            label="Continue"
+            icon={<ArrowRight size={17} color={colors.text.onAccent} />}
+            onPress={handleContinue}
             style={{ marginTop: spacing.xxl }}
           />
-
-          <View style={[styles.footerRow, { marginTop: spacing.xl }]}>
-            <Text style={[typography.body, { color: colors.text.secondary }]}>
-              Already have an account?{' '}
-            </Text>
-            <Pressable onPress={handleNavigateToLogin}>
-              <Text
-                style={[
-                  typography.bodySemiBold,
-                  { color: colors.accent.secondary },
-                ]}
-              >
-                Log in
-              </Text>
-            </Pressable>
-          </View>
         </GlassCard>
       </KeyboardAwareScrollView>
+
+      {/* Country Code Selector Modal */}
+      <Modal
+        visible={isCountryModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsCountryModalVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setIsCountryModalVisible(false)}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.modalCard,
+              shadows.soft,
+              {
+                backgroundColor: colors.bg.secondary,
+                borderColor: colors.border.medium,
+                borderRadius: radius.xl,
+                padding: spacing.lg,
+              },
+            ]}
+          >
+            <View style={[styles.modalHeader, { marginBottom: spacing.md }]}>
+              <Text style={[typography.h2, { color: colors.text.primary }]}>
+                Select Country Code
+              </Text>
+              <IconButton
+                icon={<X size={18} color={colors.icon.primary} />}
+                size={34}
+                onPress={() => setIsCountryModalVisible(false)}
+                accessibilityLabel="Close country picker"
+              />
+            </View>
+
+            <FlatList
+              data={COUNTRY_CODES}
+              keyExtractor={(item) => `${item.name}-${item.dialCode}`}
+              style={{ maxHeight: 340 }}
+              renderItem={({ item }) => {
+                const isActive =
+                  item.name === selectedCountry.name &&
+                  item.dialCode === selectedCountry.dialCode;
+                return (
+                  <Pressable
+                    onPress={() => {
+                      setSelectedCountry(item);
+                      setIsCountryModalVisible(false);
+                      if (errorMessage) setErrorMessage('');
+                    }}
+                    style={({ pressed }) => [
+                      styles.countryOptionRow,
+                      {
+                        backgroundColor: isActive
+                          ? colors.accent.primarySoft
+                          : pressed
+                            ? colors.bg.tertiary
+                            : 'transparent',
+                        borderRadius: radius.md,
+                        paddingHorizontal: spacing.md,
+                        paddingVertical: spacing.md,
+                        gap: spacing.md,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 20 }}>{item.flag}</Text>
+                    <Text
+                      style={[
+                        typography.body,
+                        { color: colors.text.primary, flex: 1 },
+                      ]}
+                    >
+                      {item.name}
+                    </Text>
+                    <Text
+                      style={[
+                        typography.bodySemiBold,
+                        { color: colors.text.secondary },
+                      ]}
+                    >
+                      {item.dialCode}
+                    </Text>
+                    {isActive ? (
+                      <Check size={16} color={colors.icon.accent} />
+                    ) : null}
+                  </Pressable>
+                );
+              }}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -482,20 +458,24 @@ const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
   },
-  brandIconWrapper: {
-    width: 68,
-    height: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandIconImage: {
-    width: '100%',
-    height: '100%',
-  },
   formCard: {
     width: '100%',
     maxWidth: 420,
     alignSelf: 'center',
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  countryCodeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    minHeight: 48,
+  },
+  phoneInputBox: {
+    flex: 1,
   },
   inputContainer: {
     flexDirection: 'row',
@@ -511,9 +491,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderLeftWidth: 3,
   },
-  footerRow: {
-    flexDirection: 'row',
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 7, 15, 0.65)',
     justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderWidth: 1,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  countryOptionRow: {
+    flexDirection: 'row',
     alignItems: 'center',
   },
 });

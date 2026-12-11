@@ -12,19 +12,23 @@ interface AvatarProps {
   size?: number;
   isOnline?: boolean;
   hasUnreadRing?: boolean;
+  ringColor?: string;
+  ringGradient?: readonly [string, string, ...string[]];
+  ringWidth?: number;
   isGroup?: boolean;
   accentGradient?: readonly [string, string];
 }
 
-const AVATAR_TONES: readonly (readonly [string, string])[] = [
-  ['#6C5CE7', '#4A3FD8'],
-  ['#00A896', '#00D9C0'],
-  ['#EC4899', '#8B5CF6'],
-  ['#3B82F6', '#06B6D4'],
-  ['#F59E0B', '#EF4444'],
+const AVATAR_TONES: readonly string[] = [
+  '#075E54',
+  '#128C7E',
+  '#0F766E',
+  '#1D6B5E',
+  '#2D6A4F',
+  '#335C67',
 ];
 
-const pickTone = (name?: string | null): readonly [string, string] => {
+const pickTone = (name?: string | null): string => {
   if (!name) return AVATAR_TONES[0];
   let sum = 0;
   for (let i = 0; i < name.length; i += 1) {
@@ -34,45 +38,68 @@ const pickTone = (name?: string | null): readonly [string, string] => {
 };
 
 /**
- * Distinctive rounded-square avatar (NOT circular) with optional unread gradient ring & online dot.
+ * Circular profile avatar with optional status/unread ring and online indicator dot.
  */
 export const Avatar: React.FC<AvatarProps> = ({
   name,
   avatarUrl,
-  size = 56,
+  size = 52,
   isOnline = false,
   hasUnreadRing = false,
+  ringColor,
+  ringGradient,
+  ringWidth,
   accentGradient,
 }) => {
   const { colors, typography } = useAuroraTheme();
   const [failedUri, setFailedUri] = useState<string | null>(null);
+  const [prevAvatar, setPrevAvatar] = useState<string | null>(null);
   const resolvedAvatar = resolveMediaUrl(avatarUrl);
+  if (resolvedAvatar !== prevAvatar) {
+    setPrevAvatar(resolvedAvatar);
+    if (failedUri !== null) {
+      setFailedUri(null);
+    }
+  }
   const showImage = Boolean(resolvedAvatar && failedUri !== resolvedAvatar);
 
   const initials = getInitials(name);
-  const outerRadius = Math.round(size * 0.3);
-  const innerSize = hasUnreadRing ? size - 6 : size;
-  const innerRadius = Math.round(innerSize * 0.28);
-  const tone = accentGradient ?? pickTone(name);
-  const dotSize = Math.max(10, Math.round(size * 0.23));
+  const showRing = hasUnreadRing || Boolean(ringColor) || Boolean(ringGradient);
+  const activeRingColor = ringColor ?? colors.accent.bright;
+  const ringStroke = ringWidth ?? 2.5;
+  const ringPadding = showRing ? ringStroke : 0;
+  const gapSize = showRing ? 2 : 0;
+  const innerSize = size - (ringPadding + gapSize) * 2;
+  const tone = accentGradient ? accentGradient[0] : pickTone(name);
+  const dotSize = Math.max(10, Math.round(size * 0.24));
 
-  const renderTileContent = (tileSize: number, tileRadius: number, fontSize: number, lineHeight: number) => {
+  const renderInnerContent = (
+    tileSize: number,
+    fontSize: number,
+    lineHeight: number,
+  ) => {
+    const circleRadius = tileSize / 2;
     if (showImage && resolvedAvatar) {
       return (
         <Image
           source={{ uri: resolvedAvatar }}
-          recyclingKey={resolvedAvatar}
+          recyclingKey={
+            resolvedAvatar.startsWith('data:') ? undefined : resolvedAvatar
+          }
           style={{
             width: tileSize,
             height: tileSize,
-            borderRadius: tileRadius,
+            borderRadius: circleRadius,
             backgroundColor: colors.bg.tertiary,
-            overflow: 'hidden',
           }}
           contentFit="cover"
           transition={150}
           onError={(e) => {
-            console.warn('[Avatar] Failed to load avatar image:', resolvedAvatar, e?.error);
+            console.warn(
+              '[Avatar] Failed to load avatar image:',
+              resolvedAvatar,
+              e?.error,
+            );
             setFailedUri(resolvedAvatar);
           }}
         />
@@ -80,18 +107,14 @@ export const Avatar: React.FC<AvatarProps> = ({
     }
 
     return (
-      <LinearGradient
-        colors={tone}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      <View
         style={[
-          styles.innerTile,
+          styles.innerCircle,
           {
             width: tileSize,
             height: tileSize,
-            borderRadius: tileRadius,
-            borderWidth: hasUnreadRing ? 0 : 1,
-            borderColor: colors.border.subtle,
+            borderRadius: circleRadius,
+            backgroundColor: tone,
           },
         ]}
       >
@@ -107,15 +130,15 @@ export const Avatar: React.FC<AvatarProps> = ({
         >
           {initials}
         </Text>
-      </LinearGradient>
+      </View>
     );
   };
 
   return (
     <View style={{ width: size, height: size, position: 'relative' }}>
-      {hasUnreadRing ? (
+      {showRing && ringGradient ? (
         <LinearGradient
-          colors={colors.accent.ringGradient}
+          colors={ringGradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={[
@@ -123,34 +146,55 @@ export const Avatar: React.FC<AvatarProps> = ({
             {
               width: size,
               height: size,
-              borderRadius: outerRadius,
+              borderRadius: size / 2,
+              padding: ringStroke,
             },
           ]}
         >
           <View
             style={[
-              styles.ringGap,
+              styles.ringOuter,
               {
-                width: size - 4,
-                height: size - 4,
-                borderRadius: outerRadius - 2,
-                backgroundColor: colors.bg.primary,
+                width: size - ringStroke * 2,
+                height: size - ringStroke * 2,
+                borderRadius: (size - ringStroke * 2) / 2,
+                padding: gapSize,
+                backgroundColor: colors.bg.secondary,
               },
             ]}
           >
-            {renderTileContent(
-              innerSize - 2,
-              innerRadius,
-              Math.round(size * 0.34),
-              Math.round(size * 0.4),
+            {renderInnerContent(
+              innerSize,
+              Math.round(size * 0.33),
+              Math.round(size * 0.39),
             )}
           </View>
         </LinearGradient>
+      ) : showRing ? (
+        <View
+          style={[
+            styles.ringOuter,
+            {
+              width: size,
+              height: size,
+              borderRadius: size / 2,
+              borderWidth: ringStroke,
+              borderColor: activeRingColor,
+              padding: gapSize,
+              backgroundColor: colors.bg.secondary,
+            },
+          ]}
+        >
+          {renderInnerContent(
+            innerSize,
+            Math.round(size * 0.33),
+            Math.round(size * 0.39),
+          )}
+        </View>
       ) : (
-        renderTileContent(
+        renderInnerContent(
           size,
-          outerRadius,
-          Math.round(size * 0.35),
+          Math.round(size * 0.36),
           Math.round(size * 0.42),
         )
       )}
@@ -164,7 +208,7 @@ export const Avatar: React.FC<AvatarProps> = ({
               height: dotSize,
               borderRadius: dotSize / 2,
               backgroundColor: colors.status.success,
-              borderColor: colors.bg.primary,
+              borderColor: colors.bg.secondary,
               borderWidth: 2,
             },
           ]}
@@ -179,17 +223,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ringGap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  innerTile: {
+  innerCircle: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   onlineDot: {
     position: 'absolute',
-    right: -2,
-    bottom: -2,
+    right: 0,
+    bottom: 0,
   },
 });

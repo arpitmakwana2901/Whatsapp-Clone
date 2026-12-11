@@ -61,25 +61,40 @@ const getChatHistory = async (req, res) => {
     const currentObjId = new mongoose.Types.ObjectId(currentUserId);
 
     // 3. Automatically mark any unread messages from contactId to currentUserId as "seen"
-    await MessageModel.updateMany(
-      {
-        senderId: contactId,
-        receiverId: currentUserId,
-        deletedFor: { $ne: currentObjId },
-        status: { $ne: "seen" },
-      },
-      { $set: { status: "seen" } }
-    );
-
-    // Notify the sender in real-time via Socket.IO if io is available and read receipts are enabled
-    const io = req.app?.get("io");
-    if (io) {
+    const unreadQuery = {
+      senderId: contactId,
+      receiverId: currentUserId,
+      deletedFor: { $ne: currentObjId },
+      status: { $ne: "seen" },
+    };
+    const unreadDocs = await MessageModel.find(unreadQuery, "_id").lean();
+    if (unreadDocs.length > 0) {
+      const unreadIds = unreadDocs.map((doc) => doc._id.toString());
       const reader = await UserModel.findById(currentUserId, "showReadReceipts").lean();
-      if (reader?.showReadReceipts !== false) {
+      const showReadReceipts = reader?.showReadReceipts !== false;
+
+      await MessageModel.updateMany(
+        { _id: { $in: unreadDocs.map((d) => d._id) } },
+        {
+          $set: {
+            status: "seen",
+            readReceiptSuppressed: !showReadReceipts,
+          },
+        }
+      );
+
+      console.log(
+        `[TICK] 👁️ getChatHistory marked ${unreadIds.length} message(s) as "seen" (reader=${currentUserId}, sender=${contactId}, showReadReceipts=${showReadReceipts})`
+      );
+
+      // Notify the sender in real-time via Socket.IO if io is available and read receipts are enabled
+      const io = req.app?.get("io");
+      if (io && showReadReceipts) {
         io.to(contactId).emit("messages_seen", {
           byUserId: currentUserId,
           senderId: contactId,
           receiverId: currentUserId,
+          messageIds: unreadIds,
           status: "seen",
         });
       }
@@ -101,7 +116,9 @@ const getChatHistory = async (req, res) => {
     );
 
     // 5. Format response data consistently including rich media, reply, reactions, and delete flags
-    const formattedMessages = messages.map((msg) => formatMessagePayload(msg));
+    const formattedMessages = messages.map((msg) =>
+      formatMessagePayload(msg, { viewerUserId: currentUserId })
+    );
 
     return res.status(200).json({
       success: true,
@@ -179,6 +196,7 @@ const getConversationsSummary = async (req, res) => {
           senderId: 1,
           receiverId: 1,
           status: 1,
+          readReceiptSuppressed: 1,
           createdAt: 1,
           contactId: {
             $cond: {
@@ -192,12 +210,14 @@ const getConversationsSummary = async (req, res) => {
       {
         $group: {
           _id: "$contactId",
+          lastMessageId: { $first: "$_id" },
           lastText: { $first: "$text" },
           lastMessageType: { $first: "$messageType" },
           lastFileName: { $first: "$fileName" },
           lastIsDeletedForEveryone: { $first: "$isDeletedForEveryone" },
           lastMessageAt: { $first: "$createdAt" },
           lastMessageStatus: { $first: "$status" },
+          lastReadReceiptSuppressed: { $first: "$readReceiptSuppressed" },
           lastMessageSenderId: { $first: "$senderId" },
         },
       },
@@ -208,6 +228,11 @@ const getConversationsSummary = async (req, res) => {
       const contactIdStr = item._id.toString();
       const unreadCount = unreadMap.get(contactIdStr) || 0;
       const isOutgoing = item.lastMessageSenderId.toString() === currentUserId.toString();
+      const rawStatus = item.lastMessageStatus || "sent";
+      const lastMessageStatus =
+        isOutgoing && item.lastReadReceiptSuppressed && rawStatus === "seen"
+          ? "delivered"
+          : rawStatus;
       const lastMessage = getConversationPreviewText({
         text: item.lastText,
         messageType: item.lastMessageType,
@@ -217,12 +242,13 @@ const getConversationsSummary = async (req, res) => {
 
       return {
         contactId: contactIdStr,
+        lastMessageId: item.lastMessageId ? item.lastMessageId.toString() : undefined,
         unreadCount,
         lastMessage,
         lastMessageType: item.lastMessageType || "text",
         isDeletedForEveryone: Boolean(item.lastIsDeletedForEveryone),
         lastMessageAt: item.lastMessageAt ? new Date(item.lastMessageAt).toISOString() : null,
-        lastMessageStatus: item.lastMessageStatus || "sent",
+        lastMessageStatus,
         isOutgoing,
       };
     });
@@ -345,10 +371,181 @@ const reactToMessage = async (req, res) => {
   }
 };
 
+/**
+ * REST endpoint to mark all unread incoming messages across all chats as "seen".
+ */
+const markAllChatsRead = async (req, res) => {
+  const timestamp = new Date().toLocaleTimeString();
+  try {
+    const currentUserId = req.user?.userId;
+    if (!currentUserId || !mongoose.Types.ObjectId.isValid(currentUserId)) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized: Invalid user session",
+      });
+    }
+
+    const currentObjId = new mongoose.Types.ObjectId(currentUserId);
+    const unreadQuery = {
+      receiverId: currentObjId,
+      deletedFor: { $ne: currentObjId },
+      status: { $ne: "seen" },
+    };
+
+    const unreadDocs = await MessageModel.find(
+      unreadQuery,
+      "_id senderId"
+    ).lean();
+
+    if (unreadDocs.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: "All chats are already read",
+        modifiedCount: 0,
+      });
+    }
+
+    const reader = await UserModel.findById(
+      currentUserId,
+      "showReadReceipts"
+    ).lean();
+    const showReadReceipts = reader?.showReadReceipts !== false;
+
+    const updateRes = await MessageModel.updateMany(
+      { _id: { $in: unreadDocs.map((d) => d._id) } },
+      {
+        $set: {
+          status: "seen",
+          readReceiptSuppressed: !showReadReceipts,
+        },
+      }
+    );
+
+    const io = req.app?.get("io");
+    if (io && showReadReceipts) {
+      const bySender = new Map();
+      for (const doc of unreadDocs) {
+        const senderStr = doc.senderId.toString();
+        if (!bySender.has(senderStr)) bySender.set(senderStr, []);
+        bySender.get(senderStr).push(doc._id.toString());
+      }
+      for (const [senderIdStr, messageIds] of bySender.entries()) {
+        io.to(senderIdStr).emit("messages_seen", {
+          byUserId: currentUserId,
+          senderId: senderIdStr,
+          receiverId: currentUserId,
+          messageIds,
+          status: "seen",
+        });
+      }
+    }
+
+    console.log(
+      `[MESSAGE API] [${timestamp}] ✅ Marked ${updateRes.modifiedCount} message(s) as read for user ${currentUserId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "All chats marked as read",
+      modifiedCount: updateRes.modifiedCount || 0,
+    });
+  } catch (error) {
+    console.error(
+      `[MESSAGE API] [${timestamp}] 🚨 Error marking all chats read:`,
+      error.message
+    );
+    return res.status(500).json({
+      success: false,
+      message: "Server error while marking all chats as read",
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * REST endpoint to delete selected (or all) conversations for the current user
+ * by adding currentUserId to `deletedFor` on all matching messages.
+ */
+const deleteSelectedChats = async (req, res) => {
+  const timestamp = new Date().toLocaleTimeString();
+  try {
+    const currentUserId = req.user?.userId;
+    if (!currentUserId || !mongoose.Types.ObjectId.isValid(currentUserId)) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized: Invalid user session",
+      });
+    }
+
+    const { contactIds, deleteAll } = req.body || {};
+    const currentObjId = new mongoose.Types.ObjectId(currentUserId);
+
+    let filter;
+    if (deleteAll === true) {
+      filter = {
+        deletedFor: { $ne: currentObjId },
+        $or: [{ senderId: currentObjId }, { receiverId: currentObjId }],
+      };
+    } else {
+      if (!Array.isArray(contactIds) || contactIds.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select at least one chat to delete",
+        });
+      }
+
+      const validContactObjIds = contactIds
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+
+      if (validContactObjIds.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "No valid contact IDs provided",
+        });
+      }
+
+      filter = {
+        deletedFor: { $ne: currentObjId },
+        $or: [
+          { senderId: currentObjId, receiverId: { $in: validContactObjIds } },
+          { senderId: { $in: validContactObjIds }, receiverId: currentObjId },
+        ],
+      };
+    }
+
+    const updateRes = await MessageModel.updateMany(filter, {
+      $addToSet: { deletedFor: currentObjId },
+    });
+
+    console.log(
+      `[MESSAGE API] [${timestamp}] 🗑️ Deleted ${updateRes.modifiedCount || 0} message(s) for user ${currentUserId}`
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Selected chats deleted successfully",
+      modifiedCount: updateRes.modifiedCount || 0,
+    });
+  } catch (error) {
+    console.error(
+      `[MESSAGE API] [${timestamp}] 🚨 Error deleting chats:`,
+      error.message
+    );
+    return res.status(500).json({
+      success: false,
+      message: "Server error while deleting chats",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   getChatHistory,
   getConversationsSummary,
   uploadMedia,
   deleteMessage,
   reactToMessage,
+  markAllChatsRead,
+  deleteSelectedChats,
 };

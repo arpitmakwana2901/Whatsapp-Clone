@@ -12,7 +12,8 @@ export interface UserItem {
   name: string;
   fullName?: string;
   userId?: string;
-  email: string;
+  email?: string | null;
+  mobileNumber?: string | null;
   avatarUrl?: string | null;
   about?: string;
   showLastSeen?: boolean;
@@ -237,6 +238,8 @@ export const removePushToken = async (
   }
 
   const endpoint = `${API_BASE_URL}/user/push-token`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const response = await fetch(endpoint, {
       method: 'DELETE',
@@ -245,11 +248,14 @@ export const removePushToken = async (
         Authorization: `Bearer ${authToken}`,
       },
       body: JSON.stringify(pushToken ? { token: pushToken } : {}),
+      signal: controller.signal,
     });
     return await response.json();
   } catch (error: any) {
     const message = error?.message || 'Failed to remove push token';
     logUserActivity('ERROR', `Push token removal failed: ${message}`);
     return { success: false, message };
+  } finally {
+    clearTimeout(timer);
   }
 };

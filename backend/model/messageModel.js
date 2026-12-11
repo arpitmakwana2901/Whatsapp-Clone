@@ -113,6 +113,10 @@ const messageSchema = new mongoose.Schema({
     default: "sent",
     index: true,
   },
+  readReceiptSuppressed: {
+    type: Boolean,
+    default: false,
+  },
   createdAt: {
     type: Date,
     default: Date.now,

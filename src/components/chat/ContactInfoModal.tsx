@@ -101,7 +101,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           ]}
         >
           <IconButton
-            icon={<ArrowLeft size={20} color={colors.text.primary} />}
+            icon={<ArrowLeft size={20} color={colors.icon.primary} />}
             onPress={onClose}
             accessibilityLabel="Close contact info"
           />
@@ -120,7 +120,14 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           }}
         >
           {/* Profile Identity Card */}
-          <GlassCard padding={spacing.xl}>
+          <GlassCard elevated padding={spacing.xl}>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.heroBannerWash,
+                { backgroundColor: colors.accent.primary },
+              ]}
+            />
             <View style={styles.centerCol}>
               <Pressable
                 onPress={() => {
@@ -130,12 +137,20 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 }}
                 disabled={!resolvedContactAvatar}
               >
-                <Avatar
-                  name={contactName}
-                  avatarUrl={contactAvatar}
-                  size={96}
-                  isOnline={isOnline}
-                />
+                <View
+                  style={{
+                    borderRadius: 999,
+                    borderWidth: 3,
+                    borderColor: colors.bg.secondary,
+                  }}
+                >
+                  <Avatar
+                    name={contactName}
+                    avatarUrl={contactAvatar}
+                    size={100}
+                    isOnline={isOnline}
+                  />
+                </View>
               </Pressable>
 
               <Text
@@ -148,14 +163,28 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               </Text>
 
               {contactHandle ? (
-                <Text
+                <View
                   style={[
-                    typography.caption,
-                    { color: colors.accent.secondary, marginTop: 2 },
+                    styles.handlePill,
+                    {
+                      backgroundColor: colors.accent.primarySoft,
+                      borderColor: colors.border.subtle,
+                      borderRadius: radius.full,
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: 3,
+                      marginTop: spacing.xs,
+                    },
                   ]}
                 >
-                  @{contactHandle}
-                </Text>
+                  <Text
+                    style={[
+                      typography.micro,
+                      { color: colors.accent.secondary, fontWeight: '700' },
+                    ]}
+                  >
+                    @{contactHandle}
+                  </Text>
+                </View>
               ) : null}
 
               <Text
@@ -177,7 +206,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           <GlassCard padding={spacing.lg}>
             <View style={{ gap: spacing.md }}>
               <View style={[styles.detailRow, { gap: spacing.md }]}>
-                <Info size={18} color={colors.accent.primary} />
+                <Info size={18} color={colors.icon.accent} />
                 <View style={{ flex: 1 }}>
                   <Text style={[typography.micro, { color: colors.text.muted }]}>
                     About
@@ -195,7 +224,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
 
               {contactEmail ? (
                 <View style={[styles.detailRow, { gap: spacing.md }]}>
-                  <Mail size={18} color={colors.accent.secondary} />
+                  <Mail size={18} color={colors.icon.accentSecondary} />
                   <View style={{ flex: 1 }}>
                     <Text style={[typography.micro, { color: colors.text.muted }]}>
                       Email
@@ -214,7 +243,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
 
               {contactHandle ? (
                 <View style={[styles.detailRow, { gap: spacing.md }]}>
-                  <UserIcon size={18} color={colors.accent.primary} />
+                  <UserIcon size={18} color={colors.icon.accent} />
                   <View style={{ flex: 1 }}>
                     <Text style={[typography.micro, { color: colors.text.muted }]}>
                       User ID
@@ -291,7 +320,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 { padding: spacing.md, borderRadius: radius.md, gap: spacing.md },
               ]}
             >
-              <Pin size={18} color={colors.accent.primary} />
+              <Pin size={18} color={colors.icon.accent} />
               <Text style={[typography.body, { color: colors.text.primary }]}>
                 {isPinned ? 'Unpin conversation' : 'Pin conversation'}
               </Text>
@@ -327,6 +356,16 @@ const styles = StyleSheet.create({
   },
   centerCol: {
     alignItems: 'center',
+  },
+  heroBannerWash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 76,
+  },
+  handlePill: {
+    borderWidth: 1,
   },
   detailRow: {
     flexDirection: 'row',

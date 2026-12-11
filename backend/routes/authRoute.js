@@ -9,6 +9,11 @@ const {
   getMe,
   checkUserId,
 } = require("../controllers/authController");
+const {
+  sendOtp: sendDemoOtp,
+  verifyOtp: verifyDemoOtp,
+  resendOtp: resendDemoOtp,
+} = require("../controllers/mobileAuthController");
 const auth = require("../middleware/auth");
 
 const authRoute = express.Router();
@@ -51,10 +56,15 @@ authRoute.post("/verify-email", authLimiter, verifyEmail);
 // 3. POST /auth/resend-otp
 authRoute.post("/resend-otp", resendLimiter, resendOtp);
 
-// 4. POST /auth/login (login with User ID and Password)
+// 4. POST /auth/login (login with User ID or Mobile Number and Password)
 authRoute.post("/login", authLimiter, login);
 
 // 5. GET /auth/me (authenticated user profile)
 authRoute.get("/me", auth, getMe);
+
+// 6. Demo Mobile Number OTP Authentication Endpoints
+authRoute.post("/send-demo-otp", authLimiter, sendDemoOtp);
+authRoute.post("/verify-demo-otp", authLimiter, verifyDemoOtp);
+authRoute.post("/resend-demo-otp", resendLimiter, resendDemoOtp);
 
 module.exports = authRoute;

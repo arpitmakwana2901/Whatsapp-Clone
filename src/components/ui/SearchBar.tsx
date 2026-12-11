@@ -9,8 +9,9 @@ import {
 } from 'react-native';
 import { Search, X } from 'lucide-react-native';
 import Animated, {
+  interpolateColor,
   useAnimatedStyle,
-  withSpring,
+  useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { useAuroraTheme } from '@/theme';
@@ -30,22 +31,15 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   style,
   autoFocus = false,
 }) => {
-  const { colors, isDark, radius, shadows, spacing, typography } =
-    useAuroraTheme();
+  const { colors, radius, spacing, typography } = useAuroraTheme();
   const [focused, setFocused] = useState(false);
+  const focusProgress = useSharedValue(0);
 
   const animatedContainer = useAnimatedStyle(() => ({
-    transform: [
-      {
-        scaleX: withSpring(focused ? 1.01 : 1, {
-          damping: 18,
-          stiffness: 260,
-        }),
-      },
-    ],
-    borderColor: withTiming(
-      focused ? colors.accent.primary : colors.border.subtle,
-      { duration: 180 },
+    borderColor: interpolateColor(
+      focusProgress.value,
+      [0, 1],
+      ['transparent', colors.border.medium],
     ),
   }));
 
@@ -54,28 +48,31 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       style={[
         styles.container,
         {
-          backgroundColor: isDark
-            ? 'rgba(255, 255, 255, 0.045)'
-            : 'rgba(15, 23, 42, 0.04)',
-          borderRadius: radius.full,
-          paddingHorizontal: spacing.lg,
-          paddingVertical: spacing.sm + 1,
+          backgroundColor: colors.bg.tertiary,
+          borderRadius: 10,
+          paddingHorizontal: spacing.md,
+          paddingVertical: 7,
           gap: spacing.sm,
         },
-        focused ? shadows.glow : undefined,
         animatedContainer,
         style,
       ]}
     >
       <Search
         size={17}
-        color={focused ? colors.accent.secondary : colors.text.muted}
+        color={focused ? colors.icon.accent : colors.icon.muted}
       />
       <TextInput
         value={value}
         onChangeText={onChangeText}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={() => {
+          setFocused(true);
+          focusProgress.set(withTiming(1, { duration: 160 }));
+        }}
+        onBlur={() => {
+          setFocused(false);
+          focusProgress.set(withTiming(0, { duration: 160 }));
+        }}
         placeholder={placeholder}
         placeholderTextColor={colors.text.muted}
         autoFocus={autoFocus}
@@ -96,8 +93,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             { backgroundColor: colors.bg.elevated, borderRadius: radius.full },
             pressed && styles.pressed,
           ]}
+          accessibilityLabel="Clear search"
         >
-          <X size={12} color={colors.text.secondary} />
+          <X size={12} color={colors.icon.secondary} />
         </Pressable>
       ) : (
         <View style={styles.clearPlaceholder} />

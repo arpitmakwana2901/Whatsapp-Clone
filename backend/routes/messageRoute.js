@@ -7,12 +7,20 @@ const {
   uploadMedia,
   deleteMessage,
   reactToMessage,
+  markAllChatsRead,
+  deleteSelectedChats,
 } = require("../controllers/messageController");
 
 const messageRoute = express.Router();
 
 // GET /messages/conversations - Fetch list of active conversations with unread counts and last message (Protected with JWT auth)
 messageRoute.get("/conversations", auth, getConversationsSummary);
+
+// POST /messages/read-all - Mark all unread messages as seen (Protected with JWT auth)
+messageRoute.post("/read-all", auth, markAllChatsRead);
+
+// POST /messages/delete-chats - Delete selected or all conversations for current user (Protected with JWT auth)
+messageRoute.post("/delete-chats", auth, deleteSelectedChats);
 
 // POST /messages/upload - Upload image, file, or voice note audio (Protected with JWT auth)
 messageRoute.post("/upload", auth, upload.single("file"), uploadMedia);

@@ -7,6 +7,7 @@ interface ChatUIState {
   activeChatUserId: string | null;
   activeFilter: ChatFilter;
   searchQuery: string;
+  totalUnreadCount: number;
   pinnedIds: string[];
   archivedIds: string[];
   mutedIds: string[];
@@ -15,11 +16,13 @@ interface ChatUIState {
   setActiveChatUserId: (chatId: string | null) => void;
   setActiveFilter: (filter: ChatFilter) => void;
   setSearchQuery: (query: string) => void;
+  setTotalUnreadCount: (count: number) => void;
   togglePin: (chatId: string) => void;
   toggleArchive: (chatId: string) => void;
   toggleMute: (chatId: string) => void;
   toggleFavorite: (chatId: string) => void;
   hideChat: (chatId: string) => void;
+  hideChats: (chatIds: string[]) => void;
   restoreHiddenChat: (chatId: string) => void;
   resetArchivedAndHidden: () => void;
 }
@@ -33,6 +36,7 @@ export const useChatStore = create<ChatUIState>()(
       activeChatUserId: null,
       activeFilter: 'Chats',
       searchQuery: '',
+      totalUnreadCount: 0,
       pinnedIds: [],
       archivedIds: [],
       mutedIds: [],
@@ -41,6 +45,7 @@ export const useChatStore = create<ChatUIState>()(
       setActiveChatUserId: (activeChatUserId) => set({ activeChatUserId }),
       setActiveFilter: (activeFilter) => set({ activeFilter }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
+      setTotalUnreadCount: (totalUnreadCount) => set({ totalUnreadCount }),
       togglePin: (chatId) =>
         set((state) => ({
           pinnedIds: toggleInList(state.pinnedIds, chatId),
@@ -62,6 +67,10 @@ export const useChatStore = create<ChatUIState>()(
           hiddenIds: state.hiddenIds.includes(chatId)
             ? state.hiddenIds
             : [...state.hiddenIds, chatId],
+        })),
+      hideChats: (chatIds) =>
+        set((state) => ({
+          hiddenIds: Array.from(new Set([...state.hiddenIds, ...chatIds])),
         })),
       restoreHiddenChat: (chatId) =>
         set((state) => ({
