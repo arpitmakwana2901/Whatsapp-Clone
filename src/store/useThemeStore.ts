@@ -12,7 +12,7 @@ interface ThemeState {
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set) => ({
-      mode: 'dark',
+      mode: 'light',
       setTheme: (mode) => set({ mode }),
       toggleTheme: () =>
         set((state) => ({
@@ -20,7 +20,7 @@ export const useThemeStore = create<ThemeState>()(
         })),
     }),
     {
-      name: 'aurora-theme-storage',
+      name: 'tavra-theme-storage',
       storage: createJSONStorage(() => AsyncStorage),
     },
   ),

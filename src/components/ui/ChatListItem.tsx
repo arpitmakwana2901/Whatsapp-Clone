@@ -31,7 +31,10 @@ interface ChatListItemProps {
   isPinned: boolean;
   isMuted: boolean;
   isFavorite: boolean;
+  selectionMode?: boolean;
+  isSelected?: boolean;
   onPress: (user: UserItem) => void;
+  onToggleSelect?: (userId: string) => void;
   onLongPress?: (user: UserItem) => void;
   onArchive: (userId: string) => void;
   onDelete: (userId: string) => void;
@@ -47,15 +50,17 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
     isPinned,
     isMuted,
     isFavorite,
+    selectionMode = false,
+    isSelected = false,
     onPress,
+    onToggleSelect,
     onLongPress,
     onArchive,
     onDelete,
   }) => {
-    const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
+    const { colors, radius, spacing, typography } = useAuroraTheme();
     const translateX = useSharedValue(0);
     const pressScale = useSharedValue(1);
-    const pressOpacity = useSharedValue(1);
 
     const unreadCount = conversation?.unreadCount || 0;
     const timeDisplay = formatMessageTime(conversation?.lastMessageAt);
@@ -65,6 +70,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
     };
 
     const panGesture = Gesture.Pan()
+      .enabled(!selectionMode)
       .activeOffsetX([-14, 14])
       .failOffsetY([-12, 12])
       .onUpdate((event) => {
@@ -88,14 +94,13 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
         { translateX: translateX.value },
         { scale: pressScale.value },
       ],
-      opacity: pressOpacity.value,
     }));
 
     const actionsRevealStyle = useAnimatedStyle(() => {
       const progress = Math.min(1, Math.abs(translateX.value) / ACTION_WIDTH);
       return {
         opacity: progress,
-        transform: [{ scale: 0.88 + progress * 0.12 }],
+        transform: [{ scale: 0.9 + progress * 0.1 }],
       };
     });
 
@@ -134,7 +139,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
             ]}
             accessibilityLabel="Archive chat"
           >
-            <Archive size={17} color={colors.accent.primary} />
+            <Archive size={17} color={colors.icon.accent} />
             <Text
               style={[
                 typography.micro,
@@ -172,6 +177,11 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
           <Animated.View style={rowAnimatedStyle}>
             <Pressable
               onPress={() => {
+                if (selectionMode) {
+                  Haptics.selectionAsync().catch(() => {});
+                  onToggleSelect?.(user._id);
+                  return;
+                }
                 if (translateX.value < -10) {
                   closeSwipe();
                   return;
@@ -179,53 +189,65 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
                 onPress(user);
               }}
               onLongPress={() => {
+                if (selectionMode) return;
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
                   () => {},
                 );
                 onLongPress?.(user);
               }}
               onPressIn={() => {
-                pressScale.value = withSpring(0.97, {
-                  damping: 18,
-                  stiffness: 320,
-                });
-                pressOpacity.value = withSpring(0.9, {
-                  damping: 18,
-                  stiffness: 320,
+                pressScale.value = withSpring(0.985, {
+                  damping: 20,
+                  stiffness: 340,
                 });
               }}
               onPressOut={() => {
                 pressScale.value = withSpring(1, {
-                  damping: 18,
-                  stiffness: 320,
-                });
-                pressOpacity.value = withSpring(1, {
-                  damping: 18,
-                  stiffness: 320,
+                  damping: 20,
+                  stiffness: 340,
                 });
               }}
-              style={[
+              style={({ pressed }) => [
                 styles.rowCard,
                 {
-                  backgroundColor: isDark
-                    ? unreadCount > 0
-                      ? 'rgba(108, 92, 231, 0.08)'
-                      : 'transparent'
-                    : unreadCount > 0
-                    ? '#EFF2FA'
-                    : colors.bg.primary,
-                  paddingHorizontal: spacing.xl,
-                  paddingVertical: spacing.md + 3,
-                  gap: spacing.md + 2,
+                  backgroundColor:
+                    selectionMode && isSelected
+                      ? colors.accent.primarySoft
+                      : pressed
+                        ? colors.bg.tertiary
+                        : colors.bg.primary,
+                  paddingHorizontal: spacing.lg,
+                  paddingVertical: 11,
+                  gap: spacing.md,
                 },
               ]}
             >
+              {selectionMode ? (
+                <View
+                  style={[
+                    styles.selectCircle,
+                    {
+                      borderRadius: radius.full,
+                      borderColor: isSelected
+                        ? colors.accent.primary
+                        : colors.border.medium,
+                      backgroundColor: isSelected
+                        ? colors.accent.primary
+                        : 'transparent',
+                    },
+                  ]}
+                >
+                  {isSelected ? (
+                    <Check size={14} strokeWidth={2.8} color="#FFFFFF" />
+                  ) : null}
+                </View>
+              ) : null}
+
               <Avatar
                 name={user.name}
                 avatarUrl={user.avatarUrl}
-                size={54}
+                size={56}
                 isOnline={Boolean(user.isOnline)}
-                hasUnreadRing={unreadCount > 0}
               />
 
               <View style={styles.contentCol}>
@@ -256,8 +278,8 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
                         {
                           color:
                             unreadCount > 0
-                              ? colors.accent.secondary
-                              : colors.text.muted,
+                              ? colors.accent.bright
+                              : colors.text.secondary,
                           fontWeight: unreadCount > 0 ? '700' : '500',
                         },
                       ]}
@@ -274,7 +296,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
                         style={[
                           typography.caption,
                           {
-                            color: colors.accent.secondary,
+                            color: colors.accent.bright,
                             fontStyle: 'italic',
                             fontWeight: '600',
                           },
@@ -288,14 +310,14 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
                         {conversation.isOutgoing ? (
                           conversation.lastMessageStatus === 'seen' ? (
                             <CheckCheck
-                              size={14}
-                              strokeWidth={2.4}
-                              color="#38BDF8"
+                              size={15}
+                              strokeWidth={2.2}
+                              color={colors.tick.read}
                             />
                           ) : conversation.lastMessageStatus === 'delivered' ? (
-                            <CheckCheck size={14} color={colors.text.muted} />
+                            <CheckCheck size={15} color={colors.icon.muted} />
                           ) : (
-                            <Check size={14} color={colors.text.muted} />
+                            <Check size={15} color={colors.icon.muted} />
                           )
                         ) : null}
                         <Text
@@ -305,7 +327,7 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
                               color:
                                 unreadCount > 0
                                   ? colors.text.primary
-                                  : colors.text.muted,
+                                  : colors.text.secondary,
                               fontWeight: unreadCount > 0 ? '600' : '400',
                               flex: 1,
                             },
@@ -328,19 +350,16 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
                     )}
                   </View>
 
-                  <View style={[styles.trailingBadges, { gap: spacing.xs }]}>
+                  <View style={[styles.trailingBadges, { gap: spacing.xs + 2 }]}>
+                    {isMuted ? (
+                      <BellOff size={14} color={colors.icon.muted} />
+                    ) : null}
+                    {isPinned ? (
+                      <Pin size={14} color={colors.icon.secondary} />
+                    ) : null}
                     {unreadCount > 0 ? (
-                      <Badge count={unreadCount} />
-                    ) : (
-                      <>
-                        {isMuted ? (
-                          <BellOff size={13} color={colors.text.muted} />
-                        ) : null}
-                        {isPinned ? (
-                          <Pin size={13} color={colors.accent.primary} />
-                        ) : null}
-                      </>
-                    )}
+                      <Badge count={unreadCount} size="sm" />
+                    ) : null}
                   </View>
                 </View>
               </View>
@@ -353,8 +372,8 @@ export const ChatListItem: React.FC<ChatListItemProps> = React.memo(
             styles.hairline,
             {
               backgroundColor: colors.border.subtle,
-              marginLeft: 88,
-              marginRight: spacing.xl,
+              marginLeft: selectionMode ? 116 : 84,
+              marginRight: 0,
             },
           ]}
         />
@@ -387,6 +406,13 @@ const styles = StyleSheet.create({
   rowCard: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  selectCircle: {
+    width: 24,
+    height: 24,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   contentCol: {
     flex: 1,

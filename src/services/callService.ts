@@ -3,6 +3,7 @@
 
 import { API_BASE_URL } from '@/constants/api';
 import { getToken } from '@/services/storage';
+import { logUserActivity } from '@/utils/activityLogger';
 
 export type CallType = 'voice' | 'video';
 
@@ -53,9 +54,11 @@ export const fetchCallHistory = async (
   try {
     const token = authToken || (await getToken());
     if (!token) {
+      logUserActivity('CALL', 'fetchCallHistory skipped: missing auth token');
       return { success: false, data: [], message: 'Authentication required' };
     }
 
+    logUserActivity('CALL', 'Fetching call history via GET /calls', { limit });
     const response = await fetch(`${API_BASE_URL}/calls?limit=${limit}`, {
       method: 'GET',
       headers: {
@@ -66,6 +69,10 @@ export const fetchCallHistory = async (
 
     const json = await response.json();
     if (!response.ok || !json.success) {
+      logUserActivity('ERROR', 'GET /calls failed', {
+        httpStatus: response.status,
+        message: json?.message || 'Failed to load call history',
+      });
       return {
         success: false,
         data: [],
@@ -73,11 +80,19 @@ export const fetchCallHistory = async (
       };
     }
 
+    const items = Array.isArray(json.data) ? json.data : [];
+    logUserActivity('CALL', 'GET /calls succeeded', {
+      count: items.length,
+      missedCount: items.filter((c: CallHistoryItem) => c.isMissed || c.status === 'missed').length,
+    });
     return {
       success: true,
-      data: Array.isArray(json.data) ? json.data : [],
+      data: items,
     };
   } catch (error: any) {
+    logUserActivity('ERROR', 'GET /calls network exception', {
+      error: error?.message || String(error),
+    });
     return {
       success: false,
       data: [],
@@ -98,9 +113,11 @@ export const requestCallToken = async (
   try {
     const token = authToken || (await getToken());
     if (!token) {
+      logUserActivity('CALL', 'requestCallToken skipped: missing auth token', { callId });
       return { success: false, message: 'Authentication required' };
     }
 
+    logUserActivity('CALL', 'Requesting LiveKit token via POST /calls/token', { callId });
     const response = await fetch(`${API_BASE_URL}/calls/token`, {
       method: 'POST',
       headers: {
@@ -111,8 +128,24 @@ export const requestCallToken = async (
     });
 
     const json = await response.json();
+    logUserActivity('CALL', 'POST /calls/token response', {
+      callId,
+      httpStatus: response.status,
+      success: Boolean(json?.success),
+      callStatus: json?.status || null,
+      roomName: json?.roomName || null,
+      livekitConfigured: Boolean(json?.livekit?.configured),
+      livekitUrl: json?.livekit?.url || null,
+      hasToken: Boolean(json?.livekit?.token),
+      tokenLength: json?.livekit?.token?.length || 0,
+      message: json?.message || null,
+    });
     return json;
   } catch (error: any) {
+    logUserActivity('ERROR', 'POST /calls/token exception', {
+      callId,
+      error: error?.message || String(error),
+    });
     return {
       success: false,
       message: error?.message || 'Failed to fetch call token',

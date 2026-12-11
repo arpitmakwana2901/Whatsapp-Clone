@@ -1,77 +1,52 @@
-import React, { useEffect } from 'react';
-import { StyleSheet, Text } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { useAuroraTheme } from '@/theme';
 
 interface BadgeProps {
   count: number;
   pulse?: boolean;
+  size?: 'sm' | 'md';
 }
 
-export const Badge: React.FC<BadgeProps> = ({ count, pulse = true }) => {
-  const { colors, radius, spacing, typography } = useAuroraTheme();
-  const scale = useSharedValue(1);
-
-  useEffect(() => {
-    if (!pulse || count <= 0) {
-      scale.value = 1;
-      return;
-    }
-    scale.value = withRepeat(
-      withSequence(
-        withTiming(1.08, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-        withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      false,
-    );
-  }, [count, pulse, scale]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+export const Badge: React.FC<BadgeProps> = ({ count, size = 'md' }) => {
+  const { colors, radius, typography } = useAuroraTheme();
 
   if (count <= 0) return null;
 
+  const isSmall = size === 'sm';
+
   return (
-    <Animated.View style={animatedStyle}>
-      <LinearGradient
-        colors={colors.accent.gradient}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+    <View
+      style={[
+        styles.pill,
+        {
+          minWidth: isSmall ? 18 : 21,
+          height: isSmall ? 18 : 21,
+          paddingHorizontal: isSmall ? 5 : 6,
+          backgroundColor: colors.accent.bright,
+          borderRadius: radius.full,
+        },
+      ]}
+    >
+      <Text
         style={[
-          styles.pill,
+          typography.micro,
           {
-            borderRadius: radius.full,
-            paddingHorizontal: spacing.sm - 1,
+            color: colors.text.onAccent,
+            fontWeight: '700',
+            fontSize: isSmall ? 10 : 11,
+            lineHeight: isSmall ? 12 : 14,
           },
         ]}
       >
-        <Text
-          style={[
-            typography.micro,
-            { color: colors.text.onAccent, fontWeight: '700' },
-          ]}
-        >
-          {count > 99 ? '99+' : count}
-        </Text>
-      </LinearGradient>
-    </Animated.View>
+        {count > 99 ? '99+' : count}
+      </Text>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   pill: {
-    minWidth: 22,
-    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

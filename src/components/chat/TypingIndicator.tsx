@@ -60,7 +60,7 @@ export const TypingIndicator: React.FC<TypingIndicatorProps> = ({
         {
           marginHorizontal: spacing.lg,
           marginBottom: spacing.xs,
-          backgroundColor: colors.bg.glassStrong,
+          backgroundColor: colors.bg.secondary,
           borderColor: colors.border.subtle,
           borderRadius: radius.full,
           paddingHorizontal: spacing.md,
@@ -70,7 +70,7 @@ export const TypingIndicator: React.FC<TypingIndicatorProps> = ({
       ]}
     >
       <View style={[styles.dotsRow, { gap: spacing.xs }]}>
-        <TypingDot delayMs={0} color={colors.accent.secondary} />
+        <TypingDot delayMs={0} color={colors.accent.bright} />
         <TypingDot delayMs={140} color={colors.accent.primary} />
         <TypingDot delayMs={280} color={colors.accent.secondary} />
       </View>

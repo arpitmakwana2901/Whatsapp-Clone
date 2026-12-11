@@ -21,10 +21,9 @@ import {
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
 import {
+  CircleDashed,
   MessageCircle,
-  Settings,
-  Sparkles,
-  Users,
+  Phone,
 } from 'lucide-react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -40,6 +39,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { TabListProps, TabTriggerSlotProps } from 'expo-router/ui';
 import * as Haptics from 'expo-haptics';
+import { Avatar } from '@/components/ui/Avatar';
+import { useAuth } from '@/context/AuthContext';
+import { useChatStore } from '@/store/useChatStore';
+import { useUserStore } from '@/store/useUserStore';
 import { useAuroraTheme } from '@/theme';
 
 export interface AuroraTabRoute {
@@ -49,16 +52,16 @@ export interface AuroraTabRoute {
 }
 
 export const AURORA_TABS: readonly AuroraTabRoute[] = [
-  { name: 'explore', label: 'Status', href: '/explore' },
-  { name: 'index', label: 'Chat', href: '/' },
-  { name: 'contacts', label: 'Contact', href: '/contacts' },
-  { name: 'settings', label: 'Setting', href: '/settings' },
+  { name: 'explore', label: 'Updates', href: '/explore' },
+  { name: 'calls', label: 'Calls', href: '/calls' },
+  { name: 'index', label: 'Chats', href: '/' },
+  { name: 'settings', label: 'You', href: '/settings' },
 ];
 
 const LIQUID_SPRING = {
-  damping: 15,
-  stiffness: 190,
-  mass: 0.85,
+  damping: 16,
+  stiffness: 200,
+  mass: 0.8,
 };
 
 interface LiquidTabContextValue {
@@ -77,20 +80,77 @@ interface TabIconProps {
 }
 
 const TabIcon: React.FC<TabIconProps> = ({ name, focused }) => {
-  const { colors } = useAuroraTheme();
-  const iconColor = focused ? colors.text.primary : colors.text.secondary;
+  const { colors, isDark } = useAuroraTheme();
+  const { user } = useAuth();
+  const displayNameOverride = useUserStore((s) => s.displayNameOverride);
+  const iconColor = isDark
+    ? colors.icon.primary
+    : focused
+      ? colors.accent.primary
+      : '#6D6D72';
+
+  const profileName =
+    user?.fullName || user?.name || displayNameOverride.trim() || 'You';
+  const profileAvatarUrl = user?.avatarUrl || null;
 
   switch (name) {
     case 'explore':
-      return <Sparkles size={20} color={iconColor} strokeWidth={focused ? 2.4 : 2} />;
+      return (
+        <CircleDashed
+          size={20}
+          color={iconColor}
+          strokeWidth={focused ? 2.3 : 1.9}
+        />
+      );
     case 'index':
-      return <MessageCircle size={20} color={iconColor} strokeWidth={focused ? 2.4 : 2} />;
-    case 'contacts':
-      return <Users size={20} color={iconColor} strokeWidth={focused ? 2.4 : 2} />;
+      return (
+        <MessageCircle
+          size={20}
+          color={iconColor}
+          strokeWidth={focused ? 2.3 : 1.9}
+        />
+      );
+    case 'calls':
+      return (
+        <Phone
+          size={20}
+          color={iconColor}
+          strokeWidth={focused ? 2.3 : 1.9}
+        />
+      );
     case 'settings':
-      return <Settings size={20} color={iconColor} strokeWidth={focused ? 2.4 : 2} />;
+      return (
+        <View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderWidth: focused ? 1.5 : 1,
+            borderColor: focused
+              ? iconColor
+              : isDark
+                ? 'rgba(255, 255, 255, 0.28)'
+                : 'rgba(0, 0, 0, 0.16)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          <Avatar
+            name={profileName}
+            avatarUrl={profileAvatarUrl}
+            size={22}
+          />
+        </View>
+      );
     default:
-      return <MessageCircle size={20} color={iconColor} strokeWidth={focused ? 2.4 : 2} />;
+      return (
+        <MessageCircle
+          size={20}
+          color={iconColor}
+          strokeWidth={focused ? 2.3 : 1.9}
+        />
+      );
   }
 };
 
@@ -103,7 +163,8 @@ export const TabBarButton = React.forwardRef<
   React.ComponentRef<typeof Pressable>,
   TabBarButtonProps
 >(({ routeName, label, isFocused = false, onPress, ...rest }, ref) => {
-  const { colors, typography } = useAuroraTheme();
+  const { colors, isDark, radius, typography } = useAuroraTheme();
+  const totalUnreadCount = useChatStore((s) => s.totalUnreadCount);
   const liquidCtx = useContext(LiquidTabContext);
   const tabIndex = AURORA_TABS.findIndex((t) => t.name === routeName);
   const fallbackX = useSharedValue(0);
@@ -114,13 +175,16 @@ export const TabBarButton = React.forwardRef<
   const scrubbing = liquidCtx?.scrubbing ?? fallbackBool;
   const slotWidth = liquidCtx?.slotWidth ?? 0;
 
-  // Apple-style real-time lift & magnification as the liquid droplet passes over each tab
+  const showUnreadBadge = routeName === 'index' && totalUnreadCount > 0;
+  const activeTextColor = isDark ? colors.text.primary : colors.accent.primary;
+
+  // Real-time lift & magnification as the liquid droplet glides over each tab
   const itemAnimatedStyle = useAnimatedStyle(() => {
     if (slotWidth <= 0 || tabIndex < 0) {
       return {
         transform: [
-          { translateY: withSpring(isFocused ? -2 : 0, LIQUID_SPRING) },
-          { scale: withSpring(isFocused ? 1.08 : 1, LIQUID_SPRING) },
+          { translateY: withSpring(isFocused ? -1.5 : 0, LIQUID_SPRING) },
+          { scale: withSpring(isFocused ? 1.06 : 1, LIQUID_SPRING) },
         ],
       };
     }
@@ -130,17 +194,16 @@ export const TabBarButton = React.forwardRef<
     const distance = Math.abs(currentTabFloat - tabIndex);
     const proximity = Math.max(0, 1 - distance);
 
-    // Stronger lift + enlargement while dragging/scrubbing under the liquid lens
     const targetLift = scrubbing.value
-      ? -6 * proximity
+      ? -5 * proximity
       : isFocused
-      ? -2.5
-      : 0;
+        ? -1.5
+        : 0;
     const targetScale = scrubbing.value
-      ? 1 + 0.24 * proximity
+      ? 1 + 0.2 * proximity
       : isFocused
-      ? 1.1
-      : 1;
+        ? 1.07
+        : 1;
 
     return {
       transform: [
@@ -155,7 +218,7 @@ export const TabBarButton = React.forwardRef<
             : withSpring(targetScale, LIQUID_SPRING),
         },
       ],
-      opacity: scrubbing.value ? 0.65 + 0.35 * proximity : isFocused ? 1 : 0.78,
+      opacity: scrubbing.value ? 0.65 + 0.35 * proximity : isFocused ? 1 : 0.8,
     };
   });
 
@@ -172,14 +235,45 @@ export const TabBarButton = React.forwardRef<
       accessibilityState={{ selected: isFocused }}
     >
       <Animated.View style={[styles.tabContentInner, itemAnimatedStyle]}>
-        <TabIcon name={routeName} focused={isFocused} />
+        <View style={styles.iconHost}>
+          <TabIcon name={routeName} focused={isFocused} />
+          {showUnreadBadge ? (
+            <View
+              style={[
+                styles.unreadBadge,
+                {
+                  backgroundColor: colors.accent.primary,
+                  borderColor: colors.bg.secondary,
+                  borderRadius: radius.full,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  typography.micro,
+                  {
+                    color: '#FFFFFF',
+                    fontSize: 9,
+                    lineHeight: 10,
+                    fontWeight: '700',
+                  },
+                ]}
+              >
+                {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         <Text
           style={[
             typography.micro,
             {
-              color: isFocused ? colors.text.primary : colors.text.secondary,
+              color: isFocused ? activeTextColor : colors.text.secondary,
+              fontSize: 11,
+              lineHeight: 13,
               fontWeight: isFocused ? '700' : '500',
               marginTop: 2,
+              textAlign: 'center',
             },
           ]}
           numberOfLines={1}
@@ -198,8 +292,8 @@ interface TabBarProps extends TabListProps {
 }
 
 /**
- * Apple iOS-inspired floating Liquid Glass tab bar with fluid droplet morphing,
- * interactive horizontal scrubbing, and per-tab optical lift + magnification.
+ * Apple iOS WhatsApp floating Liquid Glass tab bar (76% width)
+ * with fluid droplet morphing, interactive scrubbing, and optical lift.
  */
 export const TabBar: React.FC<TabBarProps> = ({
   activeIndex,
@@ -207,7 +301,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   ...rest
 }) => {
   const router = useRouter();
-  const { colors, isDark, radius, shadows, spacing } = useAuroraTheme();
+  const { colors, isDark, radius, shadows } = useAuroraTheme();
   const insets = useSafeAreaInsets();
   const [barWidth, setBarWidth] = useState(0);
 
@@ -217,11 +311,11 @@ export const TabBar: React.FC<TabBarProps> = ({
   const scrubX = useSharedValue(0);
   const scrubbing = useSharedValue(false);
   const startDragX = useSharedValue(0);
-  const prevIndexRef = useRef(activeIndex);
+  const prevIndexRef = useRef(-1);
   const lastHapticIdx = useSharedValue(activeIndex);
 
   const tabCount = AURORA_TABS.length;
-  const innerPadding = 6;
+  const innerPadding = 5;
   const slotWidth =
     barWidth > 0 ? (barWidth - innerPadding * 2) / tabCount : 0;
 
@@ -295,22 +389,29 @@ export const TabBar: React.FC<TabBarProps> = ({
       scrubbing.value = false;
     });
 
-  // Trigger fluid droplet stretch & glide whenever activeIndex changes
+  // Trigger fluid droplet stretch & glide whenever activeIndex or layout changes
   useEffect(() => {
     if (slotWidth <= 0 || activeIndex < 0) return;
 
     const targetX = activeIndex * slotWidth;
+
+    if (prevIndexRef.current === -1) {
+      prevIndexRef.current = activeIndex;
+      pillX.value = targetX;
+      return;
+    }
+
     const distanceTabs = Math.abs(activeIndex - prevIndexRef.current);
     prevIndexRef.current = activeIndex;
 
     if (distanceTabs > 0) {
-      const peakStretchX = Math.min(1.28, 1.14 + distanceTabs * 0.05);
+      const peakStretchX = Math.min(1.26, 1.12 + distanceTabs * 0.05);
       dropletScaleX.value = withSequence(
-        withTiming(peakStretchX, { duration: 110 }),
+        withTiming(peakStretchX, { duration: 105 }),
         withSpring(1, LIQUID_SPRING),
       );
       dropletScaleY.value = withSequence(
-        withTiming(0.88, { duration: 110 }),
+        withTiming(0.88, { duration: 105 }),
         withSpring(1, LIQUID_SPRING),
       );
     }
@@ -321,8 +422,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: scrubbing.value ? scrubX.value : pillX.value },
-      { scaleX: scrubbing.value ? 1.14 : dropletScaleX.value },
-      { scaleY: scrubbing.value ? 1.1 : dropletScaleY.value },
+      { scaleX: scrubbing.value ? 1.12 : dropletScaleX.value },
+      { scaleY: scrubbing.value ? 1.08 : dropletScaleY.value },
     ],
   }));
 
@@ -332,24 +433,24 @@ export const TabBar: React.FC<TabBarProps> = ({
   };
 
   const dropletBorderColor = isDark
-    ? 'rgba(255, 255, 255, 0.26)'
-    : 'rgba(255, 255, 255, 0.92)';
+    ? 'rgba(255, 255, 255, 0.24)'
+    : 'rgba(255, 255, 255, 0.94)';
 
   const outerGlassColors: readonly [string, string, string] = isDark
     ? [
-        'rgba(255, 255, 255, 0.13)',
-        'rgba(14, 16, 22, 0.9)',
-        'rgba(5, 6, 10, 0.96)',
+        'rgba(255, 255, 255, 0.14)',
+        'rgba(28, 28, 30, 0.92)',
+        'rgba(14, 14, 16, 0.96)',
       ]
     : [
-        'rgba(255, 255, 255, 0.95)',
-        'rgba(245, 248, 255, 0.86)',
-        'rgba(235, 240, 252, 0.9)',
+        'rgba(255, 255, 255, 0.96)',
+        'rgba(246, 248, 247, 0.9)',
+        'rgba(238, 242, 240, 0.92)',
       ];
 
   const dropletGradientColors: readonly [string, string] = isDark
-    ? ['rgba(255, 255, 255, 0.24)', 'rgba(108, 92, 231, 0.26)']
-    : ['rgba(255, 255, 255, 0.98)', 'rgba(108, 92, 231, 0.14)'];
+    ? ['rgba(255, 255, 255, 0.22)', 'rgba(37, 211, 102, 0.2)']
+    : ['rgba(255, 255, 255, 0.98)', 'rgba(29, 171, 97, 0.16)'];
 
   const renderPillContent = () => (
     <>
@@ -386,8 +487,8 @@ export const TabBar: React.FC<TabBarProps> = ({
               colorScheme={isDark ? 'dark' : 'light'}
               tintColor={
                 isDark
-                  ? 'rgba(108, 92, 231, 0.26)'
-                  : 'rgba(108, 92, 231, 0.14)'
+                  ? 'rgba(37, 211, 102, 0.22)'
+                  : 'rgba(29, 171, 97, 0.14)'
               }
               style={[
                 styles.dropletSurface,
@@ -447,8 +548,7 @@ export const TabBar: React.FC<TabBarProps> = ({
       style={[
         styles.wrapper,
         {
-          bottom: Math.max(insets.bottom, spacing.md),
-          paddingHorizontal: spacing.lg,
+          bottom: Math.max(insets.bottom, 10),
         },
       ]}
     >
@@ -461,14 +561,14 @@ export const TabBar: React.FC<TabBarProps> = ({
               isInteractive
               colorScheme={isDark ? 'dark' : 'light'}
               style={[
-                styles.pillContainer,
+                styles.pillContainerInner,
                 shadows.soft,
                 {
                   borderRadius: radius.full,
                   padding: innerPadding,
                   borderColor: isDark
-                    ? 'rgba(255, 255, 255, 0.16)'
-                    : 'rgba(255, 255, 255, 0.8)',
+                    ? 'rgba(255, 255, 255, 0.18)'
+                    : 'rgba(255, 255, 255, 0.86)',
                 },
               ]}
             >
@@ -488,7 +588,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 backgroundColor: colors.bg.glassStrong,
                 borderColor: isDark
                   ? 'rgba(255, 255, 255, 0.16)'
-                  : 'rgba(15, 23, 42, 0.08)',
+                  : 'rgba(29, 171, 97, 0.12)',
                 borderRadius: radius.full,
                 padding: innerPadding,
               },
@@ -511,12 +611,18 @@ const styles = StyleSheet.create({
     zIndex: 40,
   },
   glassHost: {
+    width: '76%',
+    maxWidth: 340,
+  },
+  pillContainerInner: {
     width: '100%',
-    maxWidth: 460,
+    borderWidth: 1,
+    position: 'relative',
+    overflow: 'visible',
   },
   pillContainer: {
-    width: '100%',
-    maxWidth: 460,
+    width: '76%',
+    maxWidth: 340,
     borderWidth: 1,
     position: 'relative',
     overflow: 'visible',
@@ -530,10 +636,27 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 8,
     overflow: 'visible',
   },
   tabContentInner: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconHost: {
+    position: 'relative',
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -550,7 +673,7 @@ const styles = StyleSheet.create({
   specularHighlight: {
     width: '62%',
     height: 2,
-    marginTop: 3,
-    opacity: 0.75,
+    marginTop: 2,
+    opacity: 0.9,
   },
 });

@@ -56,7 +56,7 @@ async function runTestSuite() {
 
   const testUserId = `test_user_${Date.now()}`;
   const testEmail = `${testUserId}@example.com`;
-  const testMobileNumber = `+91${Date.now().toString().slice(-10)}`;
+  const testMobileNumber = `+9198${Date.now().toString().slice(-8)}`;
   const testPassword = "Password123!";
   const testFullName = "Test Runner";
 
@@ -335,7 +335,7 @@ async function runTestSuite() {
         fullName: "Another Person",
         userId: testUserId, // duplicate
         email: "different_email@example.com",
-        mobileNumber: "9876543210",
+        mobileNumber: "9825012346",
         password: testPassword,
         confirmPassword: testPassword,
       });
@@ -357,7 +357,7 @@ async function runTestSuite() {
         fullName: "Another Person",
         userId: "different_user_id",
         email: testEmail, // duplicate
-        mobileNumber: "9876543211",
+        mobileNumber: "9825012347",
         password: testPassword,
         confirmPassword: testPassword,
       });

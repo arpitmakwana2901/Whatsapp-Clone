@@ -29,11 +29,11 @@ import { useToastStore } from '@/store/useToastStore';
 import { useAuroraTheme } from '@/theme';
 
 const STATUS_GRADIENTS: readonly (readonly [string, string])[] = [
-  ['#6C5CE7', '#00D4AA'],
-  ['#EC4899', '#8B5CF6'],
-  ['#3B82F6', '#06B6D4'],
-  ['#F59E0B', '#EF4444'],
-  ['#10B981', '#059669'],
+  ['#075E54', '#128C7E'],
+  ['#128C7E', '#25D366'],
+  ['#1E293B', '#334155'],
+  ['#B91C1C', '#E5484D'],
+  ['#0369A1', '#0284C7'],
 ];
 
 interface PickedImageAsset {

@@ -1,84 +1,62 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated from 'react-native-reanimated';
 import { useAuroraPress } from '@/hooks/useAuroraPress';
 import { useAuroraTheme } from '@/theme';
 import { ChatFilter } from '@/types/chat';
 
-const FILTERS: readonly ChatFilter[] = [
-  'Chats',
-  'Unread',
-  'Groups',
-  'Favourites',
+const FILTERS: readonly { key: ChatFilter; label: string }[] = [
+  { key: 'Chats', label: 'All' },
+  { key: 'Unread', label: 'Unread' },
+  { key: 'Groups', label: 'Groups' },
+  { key: 'Favourites', label: 'Favourites' },
 ];
 
 interface FilterChipItemProps {
-  label: ChatFilter;
+  filterKey: ChatFilter;
+  label: string;
   active: boolean;
   onSelect: (filter: ChatFilter) => void;
 }
 
 const FilterChipItem: React.FC<FilterChipItemProps> = ({
+  filterKey,
   label,
   active,
   onSelect,
 }) => {
-  const { colors, isDark, radius, shadows, spacing, typography } = useAuroraTheme();
+  const { colors, radius, spacing, typography } = useAuroraTheme();
   const { animatedStyle, onPressIn, onPressOut } = useAuroraPress(0.95, 0.9);
 
   return (
-    <Animated.View style={[animatedStyle, active ? shadows.glow : undefined]}>
+    <Animated.View style={animatedStyle}>
       <Pressable
-        onPress={() => onSelect(label)}
+        onPress={() => onSelect(filterKey)}
         onPressIn={onPressIn}
         onPressOut={onPressOut}
-        style={[styles.chipOuter, { borderRadius: radius.full }]}
+        style={[
+          styles.chip,
+          {
+            borderRadius: radius.full,
+            paddingHorizontal: spacing.md + 2,
+            paddingVertical: 6,
+            backgroundColor: active
+              ? colors.accent.primarySoft
+              : colors.bg.tertiary,
+          },
+        ]}
       >
-        {active ? (
-          <LinearGradient
-            colors={colors.accent.gradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[
-              styles.chipInner,
-              {
-                borderRadius: radius.full,
-                paddingHorizontal: spacing.lg,
-                paddingVertical: 8,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                typography.caption,
-                { color: colors.text.onAccent, fontWeight: '700' },
-              ]}
-            >
-              {label}
-            </Text>
-          </LinearGradient>
-        ) : (
-          <Animated.View
-            style={[
-              styles.chipInner,
-              {
-                borderRadius: radius.full,
-                paddingHorizontal: spacing.lg,
-                paddingVertical: 7,
-                borderWidth: 1,
-                borderColor: colors.border.subtle,
-                backgroundColor: isDark
-                  ? 'rgba(255, 255, 255, 0.05)'
-                  : 'rgba(255, 255, 255, 0.8)',
-              },
-            ]}
-          >
-            <Text style={[typography.caption, { color: colors.text.secondary }]}>
-              {label}
-            </Text>
-          </Animated.View>
-        )}
+        <Text
+          style={[
+            typography.caption,
+            {
+              color: active ? colors.accent.primary : colors.text.secondary,
+              fontWeight: active ? '600' : '500',
+            },
+          ]}
+        >
+          {label}
+        </Text>
       </Pressable>
     </Animated.View>
   );
@@ -100,16 +78,17 @@ export const FilterChips: React.FC<FilterChipsProps> = ({
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{
-        paddingHorizontal: spacing.xl,
+        paddingHorizontal: spacing.lg,
         paddingVertical: spacing.xs,
         gap: spacing.sm,
       }}
     >
       {FILTERS.map((filter) => (
         <FilterChipItem
-          key={filter}
-          label={filter}
-          active={activeFilter === filter}
+          key={filter.key}
+          filterKey={filter.key}
+          label={filter.label}
+          active={activeFilter === filter.key}
           onSelect={onSelect}
         />
       ))}
@@ -118,10 +97,7 @@ export const FilterChips: React.FC<FilterChipsProps> = ({
 };
 
 const styles = StyleSheet.create({
-  chipOuter: {
-    overflow: 'hidden',
-  },
-  chipInner: {
+  chip: {
     alignItems: 'center',
     justifyContent: 'center',
   },

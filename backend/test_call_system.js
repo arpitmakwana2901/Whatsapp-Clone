@@ -271,10 +271,10 @@ async function runTests() {
     process.exitCode = 1;
   } finally {
     if (createdCallIds.length > 0) {
-      await CallModel.deleteMany({ _id: { $in: createdCallIds } }).catch(() => {});
+      await CallModel.deleteMany({ _id: { $in: createdCallIds } }).catch(() => { });
     }
     if (createdUserIds.length > 0) {
-      await UserModel.deleteMany({ _id: { $in: createdUserIds } }).catch(() => {});
+      await UserModel.deleteMany({ _id: { $in: createdUserIds } }).catch(() => { });
     }
     await mongoose.connection.close();
     process.exit(process.exitCode || 0);

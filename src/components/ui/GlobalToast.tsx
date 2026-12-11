@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react-native';
 import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,8 +8,7 @@ import { useAuroraTheme } from '@/theme';
 
 export const GlobalToast: React.FC = () => {
   const { visible, title, subtitle, variant, toastKey } = useToastStore();
-  const { colors, isDark, radius, shadows, spacing, typography } =
-    useAuroraTheme();
+  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
   const insets = useSafeAreaInsets();
 
   if (!visible || !title) return null;
@@ -19,14 +18,14 @@ export const GlobalToast: React.FC = () => {
       ? colors.status.success
       : variant === 'error'
       ? colors.status.error
-      : colors.accent.secondary;
+      : colors.accent.primary;
 
   const badgeBg =
     variant === 'success'
       ? colors.status.successSoft
       : variant === 'error'
       ? colors.status.errorSoft
-      : colors.accent.secondarySoft;
+      : colors.accent.primarySoft;
 
   return (
     <View
@@ -45,16 +44,11 @@ export const GlobalToast: React.FC = () => {
         exiting={FadeOutUp.duration(220)}
         style={[
           styles.pill,
-          shadows.soft,
-          Platform.OS === 'web'
-            ? ({ backdropFilter: 'blur(20px)' } as Record<string, unknown>)
-            : undefined,
+          shadows.card,
           {
-            backgroundColor: colors.bg.glassStrong,
-            borderColor: isDark
-              ? 'rgba(255, 255, 255, 0.16)'
-              : 'rgba(15, 23, 42, 0.1)',
-            borderRadius: radius.xl,
+            backgroundColor: colors.bg.secondary,
+            borderColor: colors.border.medium,
+            borderRadius: radius.lg,
             paddingHorizontal: spacing.md + 2,
             paddingVertical: spacing.sm + 3,
             gap: spacing.md,

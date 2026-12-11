@@ -11,7 +11,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import {
   AlertCircle,
   AtSign,
@@ -35,11 +34,15 @@ import {
   logAuthSuccess,
   logUserActivity,
 } from '@/utils/activityLogger';
+import {
+  MAX_MOBILE_DIGITS,
+  validateSimMobileNumber,
+} from '@/utils/phoneValidation';
 
 export default function LoginScreen() {
   const router = useRouter();
   const { login } = useAuth();
-  const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
+  const { colors, radius, spacing, typography } = useAuroraTheme();
 
   // User ID or Mobile Number and Password are used for login
   const [identifier, setIdentifier] = useState('');
@@ -74,6 +77,19 @@ export default function LoginScreen() {
       logAuthError('LOGIN', validationErr);
       setErrorMessage(validationErr);
       return;
+    }
+
+    // If identifier looks like a phone number, enforce valid SIM mobile number rules
+    if (/^(\+?\d[\d\s\-()]*)$/.test(trimmedIdentifier)) {
+      const phoneCheck = validateSimMobileNumber(trimmedIdentifier, 'IN');
+      if (!phoneCheck.valid) {
+        const phoneErr =
+          phoneCheck.message ||
+          'Please enter an original, valid SIM mobile number (max 10 digits).';
+        logAuthError('LOGIN', phoneErr);
+        setErrorMessage(phoneErr);
+        return;
+      }
     }
 
     setErrorMessage('');
@@ -176,25 +192,6 @@ export default function LoginScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.header, { marginBottom: spacing.xxl }]}>
-          <View
-            style={[
-              styles.brandIconWrapper,
-              shadows.glow,
-              {
-                borderRadius: radius.xl,
-                marginBottom: spacing.lg,
-                borderWidth: 1,
-                borderColor: colors.border.medium,
-                overflow: 'hidden',
-              },
-            ]}
-          >
-            <Image
-              source={require('@/assets/app_icon.png')}
-              style={styles.brandIconImage}
-              contentFit="cover"
-            />
-          </View>
           <Text
             style={[
               typography.display,
@@ -324,7 +321,14 @@ export default function LoginScreen() {
               autoCorrect={false}
               value={identifier}
               onChangeText={(text) => {
-                setIdentifier(text);
+                // Prevent typing more than 10 digits when entering a mobile number
+                let nextText = text;
+                if (/^\d+$/.test(text)) {
+                  nextText = text.slice(0, MAX_MOBILE_DIGITS);
+                } else if (/^\+91\d+$/.test(text)) {
+                  nextText = text.slice(0, 3 + MAX_MOBILE_DIGITS);
+                }
+                setIdentifier(nextText);
                 if (errorMessage) setErrorMessage('');
               }}
             />
@@ -435,16 +439,6 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-  },
-  brandIconWrapper: {
-    width: 72,
-    height: 72,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandIconImage: {
-    width: '100%',
-    height: '100%',
   },
   formCard: {
     width: '100%',

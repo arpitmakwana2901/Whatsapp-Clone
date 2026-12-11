@@ -13,7 +13,7 @@ const getTransporter = () => {
       fromAddress:
         process.env.EMAIL_FROM ||
         '"TAVRA" <no-reply@tavra.com>',
-      isTest: true, 
+      isTest: true,
     };
   }
 
@@ -32,21 +32,21 @@ const getTransporter = () => {
 
   const transporter = isGmail
     ? nodemailer.createTransport({
-        service: "gmail",
-        auth: { user, pass },
-        pool: true,
-        maxConnections: 3,
-        connectionTimeout: 15000,
-        greetingTimeout: 15000,
-      })
+      service: "gmail",
+      auth: { user, pass },
+      pool: true,
+      maxConnections: 3,
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+    })
     : nodemailer.createTransport({
-        host,
-        port: parseInt(process.env.SMTP_PORT || "465", 10),
-        secure: parseInt(process.env.SMTP_PORT || "465", 10) === 465,
-        auth: { user, pass },
-        connectionTimeout: 15000,
-        greetingTimeout: 15000,
-      });
+      host,
+      port: parseInt(process.env.SMTP_PORT || "465", 10),
+      secure: parseInt(process.env.SMTP_PORT || "465", 10) === 465,
+      auth: { user, pass },
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+    });
 
   return {
     transporter,

@@ -1,7 +1,7 @@
 // src/app/(auth)/verify-email.tsx
 // Email Input & 6-Digit OTP Verification Screen with Keyboard-Aware Dynamic Layout
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -12,15 +12,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ClipboardPaste,
   Clock,
   Mail,
   Send,
-  ShieldCheck,
   UserCircle2,
 } from 'lucide-react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -43,6 +42,10 @@ import {
   logAuthSuccess,
   logUserActivity,
 } from '@/utils/activityLogger';
+import {
+  extractOtpFromText,
+  useEmailOtpAutofill,
+} from '@/hooks/useEmailOtpAutofill';
 
 const OTP_EXPIRY_SECONDS = 300;
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -85,6 +88,9 @@ export default function VerifyEmailScreen() {
 
   const otpInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const scrollViewRef = useRef<KeyboardAwareScrollView>(null);
+  const handleVerifyRef = useRef<(codeToVerify?: string) => Promise<void>>(
+    async () => {},
+  );
 
   const scrollToTop = () => {
     if (scrollViewRef.current?.scrollToPosition) {
@@ -102,6 +108,24 @@ export default function VerifyEmailScreen() {
 
     return () => clearInterval(timer);
   }, [isOtpSent]);
+
+  const handleOtpAutofill = useCallback(
+    (code: string) => {
+      setOtp(code);
+      setErrorMessage('');
+      setSuccessMessage('6-digit OTP auto-filled.');
+      if (!isVerifying) {
+        handleVerifyRef.current(code);
+      }
+    },
+    [isVerifying],
+  );
+
+  const { pasteOtpFromClipboard } = useEmailOtpAutofill({
+    enabled: isOtpSent && !isVerifying,
+    currentOtp: otp,
+    onOtpDetected: handleOtpAutofill,
+  });
 
   const formatTime = (totalSeconds: number): string => {
     const minutes = Math.floor(totalSeconds / 60);
@@ -264,6 +288,10 @@ export default function VerifyEmailScreen() {
     }
   };
 
+  useEffect(() => {
+    handleVerifyRef.current = handleVerify;
+  });
+
   const handleResend = async () => {
     if (resendCooldown > 0 || isResending) return;
 
@@ -355,18 +383,6 @@ export default function VerifyEmailScreen() {
         {!isOtpSent ? (
           <View style={styles.contentWrapper}>
             <View style={[styles.header, { marginBottom: spacing.lg }]}>
-              <LinearGradient
-                colors={colors.accent.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[
-                  styles.iconCircle,
-                  shadows.glow,
-                  { borderRadius: radius.xl, marginBottom: spacing.md },
-                ]}
-              >
-                <Mail size={30} color={colors.text.onAccent} />
-              </LinearGradient>
               <Text
                 style={[
                   typography.h1,
@@ -501,16 +517,6 @@ export default function VerifyEmailScreen() {
         ) : (
           <View style={styles.contentWrapper}>
             <View style={[styles.compactHeader, { marginBottom: spacing.md }]}>
-              <LinearGradient
-                colors={colors.accent.gradient}
-                style={[
-                  styles.smallIconCircle,
-                  shadows.glow,
-                  { borderRadius: radius.lg, marginBottom: spacing.sm },
-                ]}
-              >
-                <ShieldCheck size={24} color={colors.text.onAccent} />
-              </LinearGradient>
               <Text
                 style={[
                   typography.h2,
@@ -661,19 +667,55 @@ export default function VerifyEmailScreen() {
                   ref={otpInputRef}
                   style={styles.realOtpInputOverlay}
                   keyboardType="number-pad"
-                  maxLength={6}
+                  textContentType="oneTimeCode"
+                  autoComplete="one-time-code"
+                  importantForAutofill="yes"
                   value={otp}
                   onChangeText={(text) => {
-                    const numeric = text.replace(/[^0-9]/g, '');
+                    const numeric = extractOtpFromText(text);
                     setOtp(numeric);
                     if (errorMessage) setErrorMessage('');
-                    if (numeric.length === 6) {
+                    if (numeric.length === 6 && !isVerifying) {
                       handleVerify(numeric);
                     }
                   }}
                   caretHidden={true}
                   autoFocus
                 />
+              </View>
+
+              <View
+                style={{
+                  alignItems: 'center',
+                  marginBottom: spacing.xs,
+                }}
+              >
+                <Pressable
+                  onPress={async () => {
+                    const pasted = await pasteOtpFromClipboard();
+                    if (!pasted) {
+                      setErrorMessage(
+                        'No 6-digit OTP found in clipboard. Copy the code from your email first.',
+                      );
+                    }
+                  }}
+                  hitSlop={8}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <ClipboardPaste size={14} color={colors.accent.secondary} />
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: colors.accent.secondary, fontWeight: '600' },
+                    ]}
+                  >
+                    Paste OTP from Email
+                  </Text>
+                </Pressable>
               </View>
 
               <View style={[styles.timerRow, { gap: spacing.xs + 2 }]}>
@@ -778,12 +820,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 8,
   },
-  iconCircle: {
-    width: 68,
-    height: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   userBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -792,12 +828,6 @@ const styles = StyleSheet.create({
   compactHeader: {
     alignItems: 'center',
     marginTop: 4,
-  },
-  smallIconCircle: {
-    width: 52,
-    height: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   emailPillContainer: {
     flexDirection: 'row',

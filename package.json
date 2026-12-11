@@ -37,6 +37,7 @@
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.0.8",
+    "libphonenumber-js": "^1.13.18",
     "livekit-client": "^2.26.2",
     "lucide-react-native": "^1.84.0",
     "react": "19.3.0",

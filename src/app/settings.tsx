@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   Bell,
   ChevronRight,
@@ -22,13 +21,9 @@ import {
   Moon,
   Shield,
   Sun,
+  User as UserIcon,
 } from 'lucide-react-native';
-import Animated, {
-  FadeInDown,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 
 import { useAuth } from '@/context/AuthContext';
@@ -39,59 +34,11 @@ import { useToastStore } from '@/store/useToastStore';
 import { useUserStore } from '@/store/useUserStore';
 import { useAuroraPress } from '@/hooks/useAuroraPress';
 import { useAuroraTheme } from '@/theme';
-import { AuroraBackground } from '@/components/ui/AuroraBackground';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { GradientButton } from '@/components/ui/GradientButton';
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { UserProfileSection } from '@/components/profile/UserProfileSection';
 import { logUserActivity } from '@/utils/activityLogger';
-
-interface AuroraSwitchProps {
-  value: boolean;
-  onToggle: () => void;
-}
-
-const AuroraSwitch: React.FC<AuroraSwitchProps> = ({ value, onToggle }) => {
-  const { colors, radius } = useAuroraTheme();
-  const knobX = useSharedValue(value ? 22 : 2);
-
-  useEffect(() => {
-    knobX.value = withSpring(value ? 22 : 2, { damping: 16, stiffness: 260 });
-  }, [knobX, value]);
-
-  const knobStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: knobX.value }],
-  }));
-
-  return (
-    <Pressable
-      onPress={() => {
-        Haptics.selectionAsync().catch(() => {});
-        onToggle();
-      }}
-      style={[
-        styles.switchTrack,
-        {
-          borderRadius: radius.full,
-          borderColor: value ? colors.accent.primary : colors.border.medium,
-          backgroundColor: value ? colors.accent.primarySoft : colors.bg.tertiary,
-        },
-      ]}
-    >
-      <Animated.View style={[styles.switchKnobWrap, knobStyle]}>
-        <LinearGradient
-          colors={
-            value
-              ? colors.accent.gradient
-              : [colors.text.muted, colors.text.muted]
-          }
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.switchKnob, { borderRadius: radius.full }]}
-        />
-      </Animated.View>
-    </Pressable>
-  );
-};
 
 interface SettingRowProps {
   icon: React.ReactNode;
@@ -110,7 +57,7 @@ const SettingRow: React.FC<SettingRowProps> = ({
   rightElement,
   isLast = false,
 }) => {
-  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
+  const { colors, radius, spacing, typography } = useAuroraTheme();
   const { animatedStyle, onPressIn, onPressOut } = useAuroraPress(0.98, 0.9);
 
   return (
@@ -137,9 +84,7 @@ const SettingRow: React.FC<SettingRowProps> = ({
               borderRadius: radius.md,
               backgroundColor: colors.accent.primarySoft,
               borderWidth: 1,
-              borderColor: isDark
-                ? 'rgba(255, 255, 255, 0.06)'
-                : 'rgba(108, 92, 231, 0.12)',
+              borderColor: colors.border.subtle,
             },
           ]}
         >
@@ -163,7 +108,7 @@ const SettingRow: React.FC<SettingRowProps> = ({
           ) : null}
         </View>
 
-        {rightElement ?? <ChevronRight size={17} color={colors.text.muted} />}
+        {rightElement ?? <ChevronRight size={17} color={colors.icon.muted} />}
       </Pressable>
     </Animated.View>
   );
@@ -184,7 +129,7 @@ export default function SettingsScreen() {
     toggleOnlineStatus,
   } = useUserStore();
   const { archivedIds, hiddenIds, resetArchivedAndHidden } = useChatStore();
-  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
+  const { colors, radius, spacing, typography } = useAuroraTheme();
   const insets = useSafeAreaInsets();
 
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -302,7 +247,7 @@ export default function SettingsScreen() {
         subtitle: 'You have been signed out safely.',
         variant: 'success',
       });
-      router.replace('/login' as any);
+      router.replace('/register' as any);
     } finally {
       setIsLoggingOut(false);
     }
@@ -313,51 +258,30 @@ export default function SettingsScreen() {
       style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
       edges={['top', 'left', 'right']}
     >
-      <AuroraBackground />
-
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.lg,
           paddingTop: spacing.md,
-          paddingBottom: Math.max(insets.bottom, spacing.md) + 100,
+          paddingBottom: Math.max(insets.bottom, 10) + 84,
           gap: spacing.lg,
         }}
       >
         <View style={styles.headerRow}>
           <View style={styles.headerTitleRow}>
-            <Text style={[typography.display, { color: colors.text.primary }]}>
-              Profile
-            </Text>
-            <Text style={[typography.micro, { color: colors.text.muted, letterSpacing: 0.4 }]}>
-              Account, privacy & preferences
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.statusPill,
-              {
-                backgroundColor: colors.status.successSoft,
-                borderColor: isDark
-                  ? 'rgba(34, 197, 94, 0.28)'
-                  : 'rgba(22, 163, 74, 0.22)',
-                borderRadius: radius.full,
-                paddingHorizontal: spacing.sm + 2,
-                paddingVertical: 5,
-                gap: 6,
-              },
-            ]}
-          >
-            <View
-              style={[styles.statusPillDot, { backgroundColor: colors.status.success }]}
-            />
             <Text
               style={[
-                typography.micro,
-                { color: colors.status.success, fontWeight: '700' },
+                typography.display,
+                {
+                  color: colors.text.primary,
+                  fontSize: 32,
+                  lineHeight: 38,
+                  fontWeight: '700',
+                  letterSpacing: -0.6,
+                },
               ]}
             >
-              ACTIVE
+              Settings
             </Text>
           </View>
         </View>
@@ -386,16 +310,16 @@ export default function SettingsScreen() {
             <SettingRow
               icon={
                 mode === 'dark' ? (
-                  <Moon size={18} color={colors.accent.primary} />
+                  <Moon size={18} color={colors.icon.primary} />
                 ) : (
-                  <Sun size={18} color={colors.accent.primary} />
+                  <Sun size={18} color={colors.icon.accent} />
                 )
               }
               label="Dark Mode"
-              subtitle={mode === 'dark' ? 'Aurora Black' : 'Aurora Light'}
+              subtitle={mode === 'dark' ? 'Dark Charcoal' : 'Clean Light'}
               onPress={toggleTheme}
               rightElement={
-                <AuroraSwitch value={mode === 'dark'} onToggle={toggleTheme} />
+                <ToggleSwitch value={mode === 'dark'} onToggle={toggleTheme} />
               }
               isLast
             />
@@ -421,18 +345,28 @@ export default function SettingsScreen() {
         <Animated.View entering={FadeInDown.duration(240).delay(100)}>
           <GlassCard padding={0}>
             <SettingRow
-              icon={<KeyRound size={18} color={colors.accent.primary} />}
-              label="Account"
-              subtitle={user?.email || 'Identity & active session'}
+              icon={<UserIcon size={18} color={colors.icon.accent} />}
+              label="Account Details"
+              subtitle={
+                user?.email
+                  ? 'View User ID, phone number & email'
+                  : 'View User ID & phone number'
+              }
+              onPress={() => router.push('/profile' as any)}
+            />
+            <SettingRow
+              icon={<KeyRound size={18} color={colors.icon.accentSecondary} />}
+              label="Session & Security"
+              subtitle={user?.mobileNumber || user?.email || 'Identity & active session'}
               onPress={() =>
                 setInfoSheet({
                   title: 'Account Identity',
-                  description: `Signed in as ${activeName} (${user?.email || 'Verified TAVRA user'}). Your real-time Socket.IO session is secured with JWT authentication.`,
+                  description: `Signed in as ${activeName} (${user?.mobileNumber || user?.email || 'Verified TAVRA user'}). Your real-time Socket.IO session is secured with JWT authentication.`,
                 })
               }
             />
             <SettingRow
-              icon={<Shield size={18} color={colors.accent.secondary} />}
+              icon={<Shield size={18} color={colors.icon.accentSecondary} />}
               label="Last Seen & Online"
               subtitle={
                 activeShowLastSeen
@@ -441,28 +375,28 @@ export default function SettingsScreen() {
               }
               onPress={handleTogglePrivacyLastSeen}
               rightElement={
-                <AuroraSwitch
+                <ToggleSwitch
                   value={activeShowLastSeen}
                   onToggle={handleTogglePrivacyLastSeen}
                 />
               }
             />
             <SettingRow
-              icon={<Bell size={18} color={colors.accent.primary} />}
+              icon={<Bell size={18} color={colors.icon.accent} />}
               label="Notifications"
               subtitle={
                 activeNotificationsEnabled ? 'Alerts & haptics on' : 'Muted'
               }
               onPress={handleToggleNotifications}
               rightElement={
-                <AuroraSwitch
+                <ToggleSwitch
                   value={activeNotificationsEnabled}
                   onToggle={handleToggleNotifications}
                 />
               }
             />
             <SettingRow
-              icon={<MessageSquare size={18} color={colors.accent.secondary} />}
+              icon={<MessageSquare size={18} color={colors.icon.accentSecondary} />}
               label="Read Receipts"
               subtitle={
                 activeShowReadReceipts
@@ -471,14 +405,14 @@ export default function SettingsScreen() {
               }
               onPress={handleTogglePrivacyReadReceipts}
               rightElement={
-                <AuroraSwitch
+                <ToggleSwitch
                   value={activeShowReadReceipts}
                   onToggle={handleTogglePrivacyReadReceipts}
                 />
               }
             />
             <SettingRow
-              icon={<Database size={18} color={colors.accent.primary} />}
+              icon={<Database size={18} color={colors.icon.accent} />}
               label="Storage & Archived"
               subtitle={
                 archivedIds.length + hiddenIds.length > 0
@@ -503,12 +437,12 @@ export default function SettingsScreen() {
               }}
             />
             <SettingRow
-              icon={<HelpCircle size={18} color={colors.accent.secondary} />}
+              icon={<HelpCircle size={18} color={colors.icon.accentSecondary} />}
               label="Help"
               subtitle="Gestures & shortcuts"
               onPress={() =>
                 setInfoSheet({
-                  title: 'TAVRA Aurora Tips',
+                  title: 'TAVRA Help & Shortcuts',
                   description:
                     'Swipe left on any chat to Archive or Delete. Swipe right on a message to Reply, or long-press a bubble to React, Copy, Forward, or Delete.',
                 })
@@ -531,8 +465,10 @@ export default function SettingsScreen() {
             style={[
               styles.logoutBtn,
               {
-                backgroundColor: colors.status.errorSoft,
-                borderRadius: radius.lg,
+                backgroundColor: colors.bg.secondary,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border.subtle,
+                borderRadius: 12,
                 paddingVertical: spacing.md + 3,
                 gap: spacing.sm,
                 opacity: isLoggingOut ? 0.65 : 1,
@@ -554,6 +490,25 @@ export default function SettingsScreen() {
             </Text>
           </Pressable>
         </Animated.View>
+
+        {/* Brand Signature Footer */}
+        <View style={[styles.brandFooter, { paddingTop: spacing.xs }]}>
+          <Text style={[typography.micro, { color: colors.text.muted }]}>
+            from
+          </Text>
+          <Text
+            style={[
+              typography.caption,
+              {
+                color: colors.accent.primary,
+                fontWeight: '700',
+                letterSpacing: 1.2,
+              },
+            ]}
+          >
+            TAVRA
+          </Text>
+        </View>
       </ScrollView>
 
       {/* Info Modal */}
@@ -633,21 +588,12 @@ const styles = StyleSheet.create({
   rowTextCol: {
     flex: 1,
   },
-  switchTrack: {
-    width: 48,
-    height: 28,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  switchKnobWrap: {
-    width: 22,
-    height: 22,
-  },
-  switchKnob: {
-    flex: 1,
-  },
   logoutBtn: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandFooter: {
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Reply } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -79,14 +78,17 @@ export const SwipeableMessage: React.FC<SwipeableMessageProps> = ({
   return (
     <View style={styles.wrapper}>
       <Animated.View style={[styles.replyIconContainer, iconStyle]}>
-        <LinearGradient
-          colors={colors.accent.gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.replyIconCircle, { borderRadius: radius.full }]}
+        <View
+          style={[
+            styles.replyIconCircle,
+            {
+              borderRadius: radius.full,
+              backgroundColor: colors.accent.primary,
+            },
+          ]}
         >
           <Reply size={16} color={colors.text.onAccent} />
-        </LinearGradient>
+        </View>
       </Animated.View>
 
       <GestureDetector gesture={panGesture}>

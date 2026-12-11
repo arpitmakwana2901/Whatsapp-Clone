@@ -73,11 +73,18 @@ const issueCallToken = async (req, res) => {
     });
 
     if (!result.success) {
+      console.warn(
+        `[CALLS API] ⚠️ POST /calls/token failed (status=${result.statusCode || 400}) for callId=${callId}: ${result.message}`
+      );
       return res.status(result.statusCode || 400).json({
         success: false,
         message: result.message,
       });
     }
+
+    console.log(
+      `[CALLS API] ✅ POST /calls/token succeeded for callId=${result.callId}, callStatus=${result.status}, livekitConfigured=${Boolean(result.livekit?.configured)}`
+    );
 
     return res.status(200).json({
       success: true,
@@ -122,6 +129,9 @@ const startCall = async (req, res) => {
     });
 
     if (!result.success) {
+      console.warn(
+        `[CALLS API] ⚠️ POST /calls/initiate failed (status=${result.statusCode || 400}, reason=${result.reason || "none"}): ${result.message}`
+      );
       return res.status(result.statusCode || 400).json({
         success: false,
         reason: result.reason,
@@ -129,6 +139,10 @@ const startCall = async (req, res) => {
         message: result.message,
       });
     }
+
+    console.log(
+      `[CALLS API] ✅ POST /calls/initiate created call=${result.call?.id}, livekitConfigured=${Boolean(result.livekit?.configured)}`
+    );
 
     return res.status(201).json({
       success: true,

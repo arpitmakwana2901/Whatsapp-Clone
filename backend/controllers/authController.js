@@ -7,6 +7,11 @@ const UserModel = require("../model/userModel");
 const PendingRegistrationModel = require("../model/pendingRegistrationModel");
 const { sendVerificationEmail } = require("../services/emailService");
 const { formatAuthUser } = require("../utils/userFormatter");
+const {
+  normalizeMobileNumber,
+  validateSimMobileNumber,
+  isValidMobileNumber,
+} = require("../utils/phoneValidation");
 
 // Helper to hash OTP using SHA-256
 const hashOtp = (otp) => {
@@ -41,17 +46,6 @@ const verifyEmailDomain = async (email) => {
 const isValidUserId = (userId) => {
   const userIdRegex = /^[a-zA-Z0-9_]{3,30}$/;
   return userIdRegex.test(userId);
-};
-
-// Helper: Normalize mobile number by removing spaces, dashes, dots, and parentheses
-const normalizeMobileNumber = (value) => {
-  if (value === undefined || value === null) return "";
-  return value.toString().trim().replace(/[\s\-().]/g, "");
-};
-
-// Helper: Validate mobile number (10 to 15 digits, optional leading +)
-const isValidMobileNumber = (mobile) => {
-  return /^\+?\d{10,15}$/.test(mobile);
 };
 
 // Helper: Build lookup variants with/without leading + for normalized mobile numbers
@@ -113,11 +107,12 @@ const register = async (req, res) => {
       });
     }
 
-    // 3. Validate Mobile Number format
-    if (!isValidMobileNumber(normalizedMobile)) {
+    // 3. Validate Mobile Number (original SIM-valid mobile number, max 10 local digits)
+    const mobileCheck = validateSimMobileNumber(normalizedMobile);
+    if (!mobileCheck.valid) {
       return res.status(400).json({
         success: false,
-        message: "Please enter a valid mobile number (10 to 15 digits).",
+        message: mobileCheck.message,
       });
     }
 
@@ -498,11 +493,27 @@ const login = async (req, res) => {
 
     // 2. Find user in UserModel by unique userId (case-insensitive) or mobileNumber
     const normalizedMobile = normalizeMobileNumber(identifier);
+    const looksLikePhone = /^(\+?\d[\d\s\-()]*)$/.test(identifier);
+    const mobileValidationInput =
+      !normalizedMobile.startsWith("+") && /^91\d{10}$/.test(normalizedMobile)
+        ? `+${normalizedMobile}`
+        : normalizedMobile;
+
+    if (looksLikePhone) {
+      const mobileCheck = validateSimMobileNumber(mobileValidationInput);
+      if (!mobileCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: mobileCheck.message,
+        });
+      }
+    }
+
     const loginConditions = [
       { userId: { $regex: new RegExp(`^${escapeRegex(identifier)}$`, "i") } },
     ];
-    if (isValidMobileNumber(normalizedMobile)) {
-      const mobileCandidates = getMobileLookupCandidates(normalizedMobile);
+    if (isValidMobileNumber(mobileValidationInput)) {
+      const mobileCandidates = getMobileLookupCandidates(mobileValidationInput);
       loginConditions.push({ mobileNumber: { $in: mobileCandidates } });
     }
 

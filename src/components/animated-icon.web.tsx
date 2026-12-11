@@ -157,7 +157,7 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
           <View style={styles.iconWrapper}>
             <Image
               style={styles.logoImage}
-              source={require('@/assets/images/app_icon.png')}
+              source={require('@/assets/app_icon.png')}
               contentFit="contain"
               priority="high"
             />
@@ -169,7 +169,7 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
           >
             <Image
               style={styles.logoImage}
-              source={require('@/assets/images/app_icon.png')}
+              source={require('@/assets/app_icon.png')}
               contentFit="contain"
               priority="high"
             />
@@ -317,7 +317,7 @@ export function AnimatedIcon() {
       <Animated.View style={styles.imageContainer} entering={logoKeyframe.duration(DURATION)}>
         <Image
           style={styles.image}
-          source={require('@/assets/images/app_icon.png')}
+          source={require('@/assets/app_icon.png')}
           contentFit="contain"
         />
       </Animated.View>

@@ -9,10 +9,11 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated from 'react-native-reanimated';
 import { useAuroraPress } from '@/hooks/useAuroraPress';
 import { useAuroraTheme } from '@/theme';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger';
 
 interface GradientButtonProps {
   label: string;
@@ -24,6 +25,7 @@ interface GradientButtonProps {
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
   compact?: boolean;
+  variant?: ButtonVariant;
   colorsOverride?: readonly [string, string];
 }
 
@@ -37,12 +39,37 @@ export const GradientButton: React.FC<GradientButtonProps> = ({
   style,
   textStyle,
   compact = false,
+  variant = 'primary',
   colorsOverride,
 }) => {
   const { colors, radius, spacing, shadows, typography } = useAuroraTheme();
-  const { animatedStyle, onPressIn, onPressOut } = useAuroraPress();
+  const { animatedStyle, onPressIn, onPressOut } = useAuroraPress(0.97, 0.9);
 
   const isDisabled = disabled || loading;
+
+  const backgroundColor = colorsOverride
+    ? colorsOverride[0]
+    : variant === 'secondary'
+    ? colors.accent.primarySoft
+    : variant === 'outline'
+    ? 'transparent'
+    : variant === 'danger'
+    ? colors.status.error
+    : colors.accent.primary;
+
+  const borderColor =
+    variant === 'outline'
+      ? colors.border.medium
+      : variant === 'secondary'
+      ? 'transparent'
+      : 'transparent';
+
+  const labelColor =
+    variant === 'secondary'
+      ? colors.accent.primary
+      : variant === 'outline'
+      ? colors.text.primary
+      : colors.text.onAccent;
 
   return (
     <Animated.View style={[animatedStyle, style]}>
@@ -52,66 +79,53 @@ export const GradientButton: React.FC<GradientButtonProps> = ({
         onPressOut={onPressOut}
         disabled={isDisabled}
         style={({ pressed }) => [
-          styles.pressable,
-          { borderRadius: compact ? radius.full : radius.md },
-          !isDisabled && shadows.glow,
+          styles.button,
+          {
+            backgroundColor,
+            borderColor,
+            borderWidth: variant === 'outline' ? 1 : 0,
+            borderRadius: compact ? radius.full : radius.md,
+            paddingVertical: compact ? spacing.sm + 1 : spacing.md + 2,
+            paddingHorizontal: compact ? spacing.lg : spacing.xl,
+          },
+          !isDisabled && variant === 'primary' && shadows.soft,
           isDisabled && styles.disabled,
           pressed && styles.pressed,
         ]}
       >
-        <LinearGradient
-          colors={colorsOverride ?? colors.accent.gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[
-            styles.gradient,
-            {
-              borderRadius: compact ? radius.full : radius.md,
-              paddingVertical: compact ? spacing.sm : spacing.md + 2,
-              paddingHorizontal: compact ? spacing.lg : spacing.xl,
-            },
-          ]}
-        >
-          {loading ? (
-            <View style={[styles.row, { gap: spacing.sm }]}>
-              <ActivityIndicator size="small" color={colors.text.onAccent} />
-              <Text
-                style={[
-                  typography.bodySemiBold,
-                  { color: colors.text.onAccent },
-                  textStyle,
-                ]}
-              >
-                {loadingLabel || label}
-              </Text>
-            </View>
-          ) : (
-            <View style={[styles.row, { gap: spacing.sm }]}>
-              {icon}
-              <Text
-                style={[
-                  compact ? typography.caption : typography.bodySemiBold,
-                  { color: colors.text.onAccent, fontWeight: '600' },
-                  textStyle,
-                ]}
-              >
-                {label}
-              </Text>
-            </View>
-          )}
-        </LinearGradient>
+        {loading ? (
+          <View style={[styles.row, { gap: spacing.sm }]}>
+            <ActivityIndicator size="small" color={labelColor} />
+            <Text style={[typography.bodySemiBold, { color: labelColor }, textStyle]}>
+              {loadingLabel || label}
+            </Text>
+          </View>
+        ) : (
+          <View style={[styles.row, { gap: spacing.sm }]}>
+            {icon}
+            <Text
+              style={[
+                compact ? typography.caption : typography.bodySemiBold,
+                { color: labelColor, fontWeight: '600' },
+                textStyle,
+              ]}
+            >
+              {label}
+            </Text>
+          </View>
+        )}
       </Pressable>
     </Animated.View>
   );
 };
 
+export const AppButton = GradientButton;
+
 const styles = StyleSheet.create({
-  pressable: {
-    overflow: 'hidden',
-  },
-  gradient: {
+  button: {
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   row: {
     flexDirection: 'row',
@@ -122,6 +136,6 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   pressed: {
-    opacity: 0.92,
+    opacity: 0.88,
   },
 });

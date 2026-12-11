@@ -28,6 +28,12 @@ const formatMessagePayload = (msg, extra = {}) => {
   const idStr = msg._id ? msg._id.toString() : msg.id || "";
   const senderStr = msg.senderId ? msg.senderId.toString() : "";
   const receiverStr = msg.receiverId ? msg.receiverId.toString() : "";
+  const viewerStr = extra.viewerUserId ? String(extra.viewerUserId) : "";
+  const rawStatus = msg.status || "sent";
+  const resolvedStatus =
+    msg.readReceiptSuppressed && viewerStr && viewerStr === senderStr && rawStatus === "seen"
+      ? "delivered"
+      : rawStatus;
 
   const payload = {
     _id: idStr,
@@ -47,7 +53,7 @@ const formatMessagePayload = (msg, extra = {}) => {
     senderId: senderStr,
     receiverId: receiverStr,
     recipientId: receiverStr,
-    status: msg.status || "sent",
+    status: resolvedStatus,
     createdAt: msg.createdAt
       ? new Date(msg.createdAt).toISOString()
       : new Date().toISOString(),

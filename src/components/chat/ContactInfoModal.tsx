@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   Info,
@@ -62,7 +61,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
   onToggleFavorite,
   onOpenImage,
 }) => {
-  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
+  const { colors, radius, spacing, typography } = useAuroraTheme();
   const insets = useSafeAreaInsets();
 
   const resolvedContactAvatar = resolveMediaUrl(contactAvatar);
@@ -102,7 +101,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           ]}
         >
           <IconButton
-            icon={<ArrowLeft size={20} color={colors.text.primary} />}
+            icon={<ArrowLeft size={20} color={colors.icon.primary} />}
             onPress={onClose}
             accessibilityLabel="Close contact info"
           />
@@ -122,16 +121,12 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
         >
           {/* Profile Identity Card */}
           <GlassCard elevated padding={spacing.xl}>
-            <LinearGradient
+            <View
               pointerEvents="none"
-              colors={
-                isDark
-                  ? ['rgba(108, 92, 231, 0.22)', 'rgba(0, 217, 192, 0.08)', 'transparent']
-                  : ['rgba(108, 92, 231, 0.14)', 'rgba(0, 217, 192, 0.06)', 'transparent']
-              }
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.heroBannerWash}
+              style={[
+                styles.heroBannerWash,
+                { backgroundColor: colors.accent.primary },
+              ]}
             />
             <View style={styles.centerCol}>
               <Pressable
@@ -142,13 +137,20 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 }}
                 disabled={!resolvedContactAvatar}
               >
-                <Avatar
-                  name={contactName}
-                  avatarUrl={contactAvatar}
-                  size={100}
-                  isOnline={isOnline}
-                  hasUnreadRing={isOnline}
-                />
+                <View
+                  style={{
+                    borderRadius: 999,
+                    borderWidth: 3,
+                    borderColor: colors.bg.secondary,
+                  }}
+                >
+                  <Avatar
+                    name={contactName}
+                    avatarUrl={contactAvatar}
+                    size={100}
+                    isOnline={isOnline}
+                  />
+                </View>
               </Pressable>
 
               <Text
@@ -204,7 +206,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           <GlassCard padding={spacing.lg}>
             <View style={{ gap: spacing.md }}>
               <View style={[styles.detailRow, { gap: spacing.md }]}>
-                <Info size={18} color={colors.accent.primary} />
+                <Info size={18} color={colors.icon.accent} />
                 <View style={{ flex: 1 }}>
                   <Text style={[typography.micro, { color: colors.text.muted }]}>
                     About
@@ -222,7 +224,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
 
               {contactEmail ? (
                 <View style={[styles.detailRow, { gap: spacing.md }]}>
-                  <Mail size={18} color={colors.accent.secondary} />
+                  <Mail size={18} color={colors.icon.accentSecondary} />
                   <View style={{ flex: 1 }}>
                     <Text style={[typography.micro, { color: colors.text.muted }]}>
                       Email
@@ -241,7 +243,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
 
               {contactHandle ? (
                 <View style={[styles.detailRow, { gap: spacing.md }]}>
-                  <UserIcon size={18} color={colors.accent.primary} />
+                  <UserIcon size={18} color={colors.icon.accent} />
                   <View style={{ flex: 1 }}>
                     <Text style={[typography.micro, { color: colors.text.muted }]}>
                       User ID
@@ -318,7 +320,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 { padding: spacing.md, borderRadius: radius.md, gap: spacing.md },
               ]}
             >
-              <Pin size={18} color={colors.accent.primary} />
+              <Pin size={18} color={colors.icon.accent} />
               <Text style={[typography.body, { color: colors.text.primary }]}>
                 {isPinned ? 'Unpin conversation' : 'Pin conversation'}
               </Text>
@@ -360,7 +362,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 118,
+    height: 76,
   },
   handlePill: {
     borderWidth: 1,

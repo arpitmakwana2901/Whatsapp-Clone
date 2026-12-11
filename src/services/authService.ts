@@ -10,10 +10,11 @@ export interface AuthUser {
   _id?: string;
   fullName: string;
   name?: string;
-  userId: string;
-  email: string;
+  userId?: string;
+  email?: string | null;
   mobileNumber?: string | null;
   isEmailVerified?: boolean;
+  isMobileVerified?: boolean;
   avatarUrl?: string | null;
   about?: string;
   showLastSeen?: boolean;
@@ -28,8 +29,13 @@ export interface AuthResponse {
   user?: AuthUser;
   email?: string;
   userId?: string;
+  mobile?: string;
   mobileNumber?: string;
   isEmailVerified?: boolean;
+  isMobileVerified?: boolean;
+  isExistingUser?: boolean;
+  demoOtp?: string;
+  devOtp?: string;
   retryAfter?: number;
 }
 
@@ -335,6 +341,194 @@ export const fetchCurrentUser = async (token: string): Promise<AuthResponse> => 
     return {
       success: false,
       message: error?.message || 'Network error fetching user details',
+    };
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Mobile-Only Registration & OTP Flow (/mobile-auth/*)
+// ---------------------------------------------------------------------------
+
+// Helper: fetch with timeout so mobile clients never hang forever if server is unreachable
+const fetchWithTimeout = async (
+  url: string,
+  options: RequestInit,
+  timeoutMs = 15000
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+// 6. Send 6-digit OTP to user's Email (bound with Full Name + Mobile Number) via Nodemailer
+export const sendMobileOtp = async (
+  fullName: string,
+  mobileNumber: string,
+  email: string
+): Promise<AuthResponse> => {
+  const endpoint = `${API_BASE_URL}/mobile-auth/send-otp`;
+  const trimmedFullName = fullName.trim();
+  const normalizedMobile = mobileNumber.trim().replace(/[\s\-().]/g, '');
+  const normalizedEmail = email.trim().toLowerCase();
+
+  logUserActivity('API', 'Sending email OTP request for mobile auth', {
+    url: endpoint,
+    fullName: trimmedFullName,
+    mobile: normalizedMobile,
+    email: normalizedEmail,
+  });
+
+  try {
+    const response = await fetchWithTimeout(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        fullName: trimmedFullName || undefined,
+        mobile: normalizedMobile,
+        mobileNumber: normalizedMobile,
+        email: normalizedEmail,
+      }),
+    });
+
+    let data: AuthResponse;
+    try {
+      data = await response.json();
+    } catch (parseError: any) {
+      return {
+        success: false,
+        message: `Failed to parse backend response (${parseError.message})`,
+      };
+    }
+
+    if (response.ok && data.success) {
+      logAuthSuccess('MOBILE_OTP_SEND', `Email OTP sent to ${normalizedEmail} for ${normalizedMobile}`);
+    } else {
+      logAuthError('MOBILE_OTP_SEND', data.message || `HTTP ${response.status}`);
+    }
+
+    return data;
+  } catch (error: any) {
+    const errorMessage = error?.message || 'Unknown network error';
+    logAuthError('MOBILE_OTP_SEND', `Network error: ${errorMessage}`, {
+      url: endpoint,
+      hint: `Check if backend is reachable at ${API_BASE_URL}`,
+    });
+    return {
+      success: false,
+      message: `Network error: ${errorMessage}. Please check if the backend server is reachable at ${API_BASE_URL}`,
+    };
+  }
+};
+
+// 7. Verify Email OTP + Mobile Binding and complete registration / sign-in
+export const verifyMobileOtp = async (
+  mobileNumber: string,
+  email: string,
+  otp: string,
+  fullName?: string
+): Promise<AuthResponse> => {
+  const endpoint = `${API_BASE_URL}/mobile-auth/verify-otp`;
+  const normalizedMobile = mobileNumber.trim().replace(/[\s\-().]/g, '');
+  const normalizedEmail = email.trim().toLowerCase();
+  const cleanOtp = otp.trim();
+
+  logUserActivity('API', 'Submitting email OTP verification for mobile auth', {
+    url: endpoint,
+    mobile: normalizedMobile,
+    email: normalizedEmail,
+    otpLength: cleanOtp.length,
+  });
+
+  try {
+    const response = await fetchWithTimeout(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        mobile: normalizedMobile,
+        mobileNumber: normalizedMobile,
+        email: normalizedEmail,
+        otp: cleanOtp,
+        fullName: fullName?.trim() || undefined,
+      }),
+    });
+
+    let data: AuthResponse;
+    try {
+      data = await response.json();
+    } catch (parseError: any) {
+      return {
+        success: false,
+        message: `Failed to parse backend response (${parseError.message})`,
+      };
+    }
+
+    if (response.ok && data.success) {
+      logAuthSuccess('MOBILE_OTP_VERIFY', `Verified ${normalizedMobile} / ${normalizedEmail}`);
+    } else {
+      logAuthError('MOBILE_OTP_VERIFY', data.message || `HTTP ${response.status}`);
+    }
+
+    return data;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: `Network error: ${error?.message || 'Please check your connection.'}`,
+    };
+  }
+};
+
+// 8. Resend Email OTP for mobile+email auth flow
+export const resendMobileOtp = async (
+  mobileNumber: string,
+  email: string,
+  fullName?: string
+): Promise<AuthResponse> => {
+  const endpoint = `${API_BASE_URL}/mobile-auth/resend-otp`;
+  const normalizedMobile = mobileNumber.trim().replace(/[\s\-().]/g, '');
+  const normalizedEmail = email.trim().toLowerCase();
+
+  logUserActivity('API', 'Requesting email OTP resend', {
+    mobile: normalizedMobile,
+    email: normalizedEmail,
+  });
+
+  try {
+    const response = await fetchWithTimeout(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        mobile: normalizedMobile,
+        mobileNumber: normalizedMobile,
+        email: normalizedEmail,
+        fullName: fullName?.trim() || undefined,
+      }),
+    });
+
+    let data: AuthResponse;
+    try {
+      data = await response.json();
+    } catch (parseError: any) {
+      return {
+        success: false,
+        message: `Failed to parse backend response (${parseError.message})`,
+      };
+    }
+
+    return data;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: `Network error: ${error?.message || 'Unable to reach backend'}`,
     };
   }
 };

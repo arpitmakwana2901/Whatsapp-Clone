@@ -1,3 +1,17 @@
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  BadgeCheck,
+  Camera,
+  Edit3,
+  Eye,
+  Images,
+  Phone,
+  Trash2,
+  X,
+} from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,25 +26,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import * as ImagePicker from 'expo-image-picker';
-import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import {
-  BadgeCheck,
-  Camera,
-  Edit3,
-  Eye,
-  Images,
-  Trash2,
-  X,
-} from 'lucide-react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { GradientButton } from '@/components/ui/GradientButton';
+import { AppButton } from '@/components/ui/GradientButton';
 import { IconButton } from '@/components/ui/IconButton';
 import { useAuth } from '@/context/AuthContext';
 import { resolveMediaUrl } from '@/services/messageService';
@@ -53,7 +54,7 @@ export const UserProfileSection: React.FC = () => {
   const { user, token, updateUserInSession } = useAuth();
   const showToast = useToastStore((s) => s.showToast);
   const { displayNameOverride, bio, phoneDisplay, updateProfile } = useUserStore();
-  const { colors, isDark, radius, spacing, typography } = useAuroraTheme();
+  const { colors, isDark, radius, shadows, spacing, typography } = useAuroraTheme();
 
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
@@ -190,7 +191,7 @@ export const UserProfileSection: React.FC = () => {
     if (res.success && res.user) {
       await updateUserInSession(res.user);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-        () => {},
+        () => { },
       );
       showToast({ title: 'Profile photo updated', variant: 'success' });
     } else {
@@ -235,7 +236,7 @@ export const UserProfileSection: React.FC = () => {
       });
       setEditModalVisible(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-        () => {},
+        () => { },
       );
       showToast({ title: 'Profile updated', variant: 'success' });
     } else {
@@ -250,38 +251,64 @@ export const UserProfileSection: React.FC = () => {
   return (
     <>
       <Animated.View entering={FadeInDown.duration(220)}>
-        <GlassCard elevated padding={spacing.xl}>
+        <GlassCard elevated padding={0} style={{ overflow: 'hidden' }}>
+          {/* Layered Emerald Cover Header */}
           <LinearGradient
             pointerEvents="none"
             colors={
               isDark
-                ? ['rgba(108, 92, 231, 0.26)', 'rgba(0, 217, 192, 0.1)', 'transparent']
-                : ['rgba(108, 92, 231, 0.14)', 'rgba(0, 217, 192, 0.06)', 'transparent']
+                ? ['#054740', '#0D6659']
+                : ['#075E54', '#128C7E']
             }
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.profileBannerWash}
-          />
-          <View style={styles.profileCenter}>
+          >
+            <View style={styles.bannerOrbOne} />
+            <View style={styles.bannerOrbTwo} />
+          </LinearGradient>
+
+          <View
+            style={[
+              styles.profileCenter,
+              {
+                paddingHorizontal: spacing.xl,
+                paddingBottom: spacing.xl,
+                paddingTop: 38,
+              },
+            ]}
+          >
             <Pressable
               onPress={() => setPhotoSheetVisible(true)}
-              style={styles.avatarTouchWrap}
+              style={({ pressed }) => [
+                styles.avatarTouchWrap,
+                pressed && { opacity: 0.9 },
+              ]}
               accessibilityLabel="Change profile photo"
             >
-              <Avatar
-                name={activeName}
-                avatarUrl={activeAvatarUrl}
-                size={96}
-                isOnline
-                hasUnreadRing
-              />
-              <LinearGradient
-                colors={colors.accent.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
+              <View
+                style={[
+                  styles.avatarHalo,
+                  shadows.soft,
+                  {
+                    backgroundColor: colors.bg.secondary,
+                    borderColor: colors.bg.secondary,
+                    borderRadius: radius.full,
+                  },
+                ]}
+              >
+                <Avatar
+                  name={activeName}
+                  avatarUrl={activeAvatarUrl}
+                  size={100}
+                  ringGradient={['#25D366', '#128C7E', '#075E54']}
+                />
+              </View>
+              <View
                 style={[
                   styles.avatarCameraBadge,
                   {
+                    backgroundColor: colors.accent.primary,
                     borderColor: colors.bg.secondary,
                     borderRadius: radius.full,
                   },
@@ -292,7 +319,7 @@ export const UserProfileSection: React.FC = () => {
                 ) : (
                   <Camera size={15} color={colors.text.onAccent} />
                 )}
-              </LinearGradient>
+              </View>
             </Pressable>
 
             <View style={[styles.nameVerifyRow, { marginTop: spacing.md, gap: 6 }]}>
@@ -303,71 +330,98 @@ export const UserProfileSection: React.FC = () => {
                 {activeName}
               </Text>
               {user?.isEmailVerified ? (
-                <BadgeCheck size={19} color={colors.accent.secondary} />
+                <BadgeCheck size={19} color={isDark ? colors.icon.primary : colors.accent.bright} />
               ) : null}
             </View>
 
             <View
               style={[
-                styles.handleBadge,
-                {
-                  backgroundColor: colors.accent.primarySoft,
-                  borderColor: colors.border.subtle,
-                  borderRadius: radius.full,
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: 4,
-                  marginTop: spacing.xs,
-                },
+                styles.identityRow,
+                { marginTop: spacing.xs + 2, gap: spacing.xs + 2 },
               ]}
             >
-              <Text
-                style={[
-                  typography.micro,
-                  { color: colors.accent.secondary, fontWeight: '700' },
-                ]}
-                numberOfLines={1}
-              >
-                {user?.userId ? `@${user.userId}` : user?.email || '@tavra'} •{' '}
-                {activePhone}
-              </Text>
+              {activePhone ? (
+                <View
+                  style={[
+                    styles.handleBadge,
+                    styles.phoneBadgeRow,
+                    {
+                      backgroundColor: colors.bg.tertiary,
+                      borderColor: colors.border.subtle,
+                      borderRadius: radius.full,
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: 4,
+                      gap: 5,
+                    },
+                  ]}
+                >
+                  <Phone size={11} color={colors.icon.secondary} />
+                  <Text
+                    style={[
+                      typography.micro,
+                      { color: colors.text.secondary, fontWeight: '600' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {activePhone}
+                  </Text>
+                </View>
+              ) : null}
             </View>
 
-            <View
-              style={[
+            <Pressable
+              onPress={openEditProfile}
+              style={({ pressed }) => [
                 styles.aboutBox,
                 {
-                  backgroundColor: isDark
-                    ? 'rgba(255, 255, 255, 0.045)'
-                    : 'rgba(15, 23, 42, 0.035)',
+                  backgroundColor: colors.bg.tertiary,
                   borderColor: colors.border.subtle,
-                  borderRadius: radius.md,
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: spacing.sm + 2,
-                  marginTop: spacing.md,
+                  borderRadius: radius.lg,
+                  paddingHorizontal: spacing.md + 2,
+                  paddingVertical: spacing.md,
+                  marginTop: spacing.lg,
                   marginBottom: spacing.lg,
+                  opacity: pressed ? 0.86 : 1,
                 },
               ]}
+              accessibilityLabel="Edit about information"
             >
+              <View style={styles.aboutHeaderRow}>
+                <Text
+                  style={[
+                    typography.micro,
+                    {
+                      color: colors.accent.primary,
+                      fontWeight: '700',
+                      letterSpacing: 0.9,
+                    },
+                  ]}
+                >
+                  ABOUT
+                </Text>
+                <Edit3 size={12} color={colors.icon.muted} />
+              </View>
               <Text
                 style={[
-                  typography.caption,
+                  typography.body,
                   {
-                    color: colors.text.secondary,
-                    textAlign: 'center',
-                    fontSize: 13,
-                    lineHeight: 18,
+                    color: colors.text.primary,
+                    marginTop: 4,
+                    fontSize: 13.5,
+                    lineHeight: 19,
                   },
                 ]}
                 numberOfLines={2}
               >
                 {activeAbout}
               </Text>
-            </View>
+            </Pressable>
 
             <View style={[styles.profileActionsRow, { gap: spacing.sm + 2 }]}>
-              <GradientButton
+              <AppButton
                 label="Edit Profile"
                 icon={<Edit3 size={14} color={colors.text.onAccent} />}
+                colorsOverride={isDark ? ['#054D42', '#054D42'] : undefined}
                 compact
                 onPress={openEditProfile}
               />
@@ -376,26 +430,24 @@ export const UserProfileSection: React.FC = () => {
                 style={({ pressed }) => [
                   styles.secondaryActionBtn,
                   {
-                    backgroundColor: isDark
-                      ? 'rgba(255, 255, 255, 0.07)'
-                      : 'rgba(15, 23, 42, 0.05)',
+                    backgroundColor: colors.bg.tertiary,
                     borderColor: colors.border.medium,
                     borderRadius: radius.full,
-                    paddingHorizontal: spacing.md + 2,
-                    paddingVertical: spacing.sm,
+                    paddingHorizontal: spacing.md + 4,
+                    paddingVertical: spacing.sm + 1,
                     gap: 6,
                   },
                   pressed && { opacity: 0.78 },
                 ]}
               >
-                <Camera size={14} color={colors.text.primary} />
+                <Camera size={14} color={colors.icon.primary} />
                 <Text
                   style={[
                     typography.caption,
                     { color: colors.text.primary, fontWeight: '600' },
                   ]}
                 >
-                  Photo
+                  Change Photo
                 </Text>
               </Pressable>
             </View>
@@ -423,7 +475,7 @@ export const UserProfileSection: React.FC = () => {
               style={[
                 styles.modalCard,
                 {
-                  backgroundColor: colors.bg.secondary,
+                  backgroundColor: colors.bg.glassStrong,
                   borderColor: colors.border.medium,
                   borderRadius: radius.xl,
                   maxHeight: '88%',
@@ -444,7 +496,7 @@ export const UserProfileSection: React.FC = () => {
                     Edit Profile
                   </Text>
                   <IconButton
-                    icon={<X size={18} color={colors.text.secondary} />}
+                    icon={<X size={18} color={colors.icon.secondary} />}
                     size={34}
                     onPress={() => setEditModalVisible(false)}
                   />
@@ -459,7 +511,6 @@ export const UserProfileSection: React.FC = () => {
                         : draftAvatar?.uri || activeAvatarUrl
                     }
                     size={80}
-                    hasUnreadRing
                   />
                   <View style={[styles.modalPhotoActions, { gap: spacing.sm }]}>
                     <Pressable
@@ -475,7 +526,7 @@ export const UserProfileSection: React.FC = () => {
                         },
                       ]}
                     >
-                      <Images size={14} color={colors.accent.primary} />
+                      <Images size={14} color={colors.icon.accent} />
                       <Text
                         style={[
                           typography.micro,
@@ -499,7 +550,7 @@ export const UserProfileSection: React.FC = () => {
                         },
                       ]}
                     >
-                      <Camera size={14} color={colors.text.primary} />
+                      <Camera size={14} color={colors.icon.primary} />
                       <Text
                         style={[
                           typography.micro,
@@ -615,7 +666,7 @@ export const UserProfileSection: React.FC = () => {
                   />
                 </View>
 
-                <GradientButton
+                <AppButton
                   label={isSavingProfile ? 'Saving...' : 'Save Changes'}
                   loading={isSavingProfile}
                   onPress={handleSaveProfile}
@@ -643,7 +694,7 @@ export const UserProfileSection: React.FC = () => {
             style={[
               styles.modalCard,
               {
-                backgroundColor: colors.bg.secondary,
+                backgroundColor: colors.bg.glassStrong,
                 borderColor: colors.border.medium,
                 borderRadius: radius.xl,
                 padding: spacing.xl,
@@ -672,7 +723,7 @@ export const UserProfileSection: React.FC = () => {
                   { backgroundColor: colors.bg.tertiary, borderRadius: radius.md, padding: spacing.md, gap: spacing.md },
                 ]}
               >
-                <Eye size={19} color={colors.accent.secondary} />
+                <Eye size={19} color={colors.icon.accentSecondary} />
                 <Text style={[typography.body, { color: colors.text.primary }]}>
                   View Photo
                 </Text>
@@ -686,7 +737,7 @@ export const UserProfileSection: React.FC = () => {
                 { backgroundColor: colors.bg.tertiary, borderRadius: radius.md, padding: spacing.md, gap: spacing.md },
               ]}
             >
-              <Camera size={19} color={colors.accent.primary} />
+              <Camera size={19} color={colors.icon.accent} />
               <Text style={[typography.body, { color: colors.text.primary }]}>
                 Take Photo
               </Text>
@@ -699,7 +750,7 @@ export const UserProfileSection: React.FC = () => {
                 { backgroundColor: colors.bg.tertiary, borderRadius: radius.md, padding: spacing.md, gap: spacing.md },
               ]}
             >
-              <Images size={19} color={colors.accent.secondary} />
+              <Images size={19} color={colors.icon.accentSecondary} />
               <Text style={[typography.body, { color: colors.text.primary }]}>
                 Choose from Gallery
               </Text>
@@ -743,7 +794,7 @@ export const UserProfileSection: React.FC = () => {
               {activeName}
             </Text>
             <IconButton
-              icon={<X size={20} color={colors.text.primary} />}
+              icon={<X size={20} color={colors.icon.primary} />}
               onPress={() => setPhotoViewerVisible(false)}
               accessibilityLabel="Close profile photo viewer"
             />
@@ -767,22 +818,60 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 120,
+    height: 92,
+    overflow: 'hidden',
+  },
+  bannerOrbOne: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    top: -54,
+    right: -24,
+  },
+  bannerOrbTwo: {
+    position: 'absolute',
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    bottom: -44,
+    left: -18,
   },
   profileCenter: {
     alignItems: 'center',
+  },
+  avatarHalo: {
+    padding: 3,
+    borderWidth: 1,
   },
   nameVerifyRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  identityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   handleBadge: {
     borderWidth: 1,
+  },
+  phoneBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   aboutBox: {
     width: '100%',
     borderWidth: 1,
+  },
+  aboutHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   profileActionsRow: {
     flexDirection: 'row',
@@ -817,11 +906,11 @@ const styles = StyleSheet.create({
   },
   avatarCameraBadge: {
     position: 'absolute',
-    right: -4,
-    bottom: -4,
-    width: 30,
-    height: 30,
-    borderWidth: 2,
+    right: -2,
+    bottom: 0,
+    width: 32,
+    height: 32,
+    borderWidth: 2.5,
     alignItems: 'center',
     justifyContent: 'center',
   },

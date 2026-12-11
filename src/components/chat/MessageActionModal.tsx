@@ -282,7 +282,7 @@ export const MessageActionModal: React.FC<MessageActionModalProps> = ({
                         onReply();
                       }}
                     >
-                      <Reply size={20} color={colors.accent.secondary} />
+                      <Reply size={20} color={colors.icon.accentSecondary} />
                       <Text
                         style={[typography.body, { color: colors.text.primary }]}
                       >
@@ -308,7 +308,7 @@ export const MessageActionModal: React.FC<MessageActionModalProps> = ({
                         onCopy();
                       }}
                     >
-                      <Copy size={20} color={colors.accent.primary} />
+                      <Copy size={20} color={colors.icon.accent} />
                       <Text
                         style={[typography.body, { color: colors.text.primary }]}
                       >
@@ -334,7 +334,7 @@ export const MessageActionModal: React.FC<MessageActionModalProps> = ({
                         onForward();
                       }}
                     >
-                      <Forward size={20} color={colors.text.primary} />
+                      <Forward size={20} color={colors.icon.primary} />
                       <Text
                         style={[typography.body, { color: colors.text.primary }]}
                       >

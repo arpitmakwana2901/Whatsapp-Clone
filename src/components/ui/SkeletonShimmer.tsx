@@ -33,11 +33,11 @@ export const SkeletonShimmer: React.FC<SkeletonShimmerProps> = ({
   }));
 
   const shimmerColors: readonly [string, string, string] = isDark
-    ? ['transparent', 'rgba(255,255,255,0.08)', 'transparent']
-    : ['transparent', 'rgba(108,92,231,0.09)', 'transparent'];
+    ? ['transparent', 'rgba(255,255,255,0.06)', 'transparent']
+    : ['transparent', 'rgba(7,94,84,0.06)', 'transparent'];
 
   return (
-    <View style={{ paddingHorizontal: spacing.lg, gap: spacing.md }}>
+    <View style={{ paddingHorizontal: spacing.lg, gap: spacing.sm + 2 }}>
       {Array.from({ length: rows }).map((_, index) => (
         <View
           key={index}
@@ -57,7 +57,7 @@ export const SkeletonShimmer: React.FC<SkeletonShimmerProps> = ({
               styles.avatar,
               {
                 backgroundColor: colors.bg.tertiary,
-                borderRadius: radius.lg,
+                borderRadius: radius.full,
               },
             ]}
           />
@@ -100,19 +100,19 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   avatar: {
-    width: 56,
-    height: 56,
+    width: 52,
+    height: 52,
   },
   lines: {
     flex: 1,
   },
   lineLong: {
     height: 14,
-    width: '62%',
+    width: '58%',
   },
   lineShort: {
     height: 12,
-    width: '86%',
+    width: '84%',
   },
   shimmerSweep: {
     width: 180,

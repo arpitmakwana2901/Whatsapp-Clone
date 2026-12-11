@@ -10,7 +10,7 @@ interface IconButtonProps {
   size?: number;
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
-  variant?: 'glass' | 'solid' | 'ghost';
+  variant?: 'glass' | 'solid' | 'ghost' | 'tint';
   disabled?: boolean;
 }
 
@@ -23,16 +23,16 @@ export const IconButton: React.FC<IconButtonProps> = ({
   variant = 'glass',
   disabled = false,
 }) => {
-  const { colors, isDark, radius } = useAuroraTheme();
+  const { colors, radius } = useAuroraTheme();
   const { animatedStyle, onPressIn, onPressOut } = useAuroraPress(0.92, 0.85);
 
   const backgroundColor =
     variant === 'glass'
-      ? isDark
-        ? 'rgba(255, 255, 255, 0.06)'
-        : 'rgba(15, 23, 42, 0.05)'
+      ? colors.bg.tertiary
       : variant === 'solid'
       ? colors.bg.secondary
+      : variant === 'tint'
+      ? colors.accent.primarySoft
       : 'transparent';
 
   return (
@@ -43,6 +43,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
         onPressOut={onPressOut}
         disabled={disabled}
         accessibilityLabel={accessibilityLabel}
+        accessibilityRole="button"
         style={[
           styles.button,
           {

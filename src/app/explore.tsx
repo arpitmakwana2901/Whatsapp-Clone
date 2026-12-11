@@ -1,6 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFocusEffect } from 'expo-router';
 import {
-  ActivityIndicator,
+  Camera,
+  ChevronDown,
+  ChevronRight,
+  CircleDot,
+  PenLine,
+  Plus,
+} from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
   Pressable,
   RefreshControl,
   ScrollView,
@@ -8,19 +19,20 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Plus, Sparkles } from 'lucide-react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle } from 'react-native-svg';
 
 import { StatusComposerModal } from '@/components/status/StatusComposerModal';
 import { StatusViewerModal } from '@/components/status/StatusViewerModal';
-import { AuroraBackground } from '@/components/ui/AuroraBackground';
 import { Avatar } from '@/components/ui/Avatar';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { IconButton } from '@/components/ui/IconButton';
+import { LoadingState } from '@/components/ui/LoadingState';
 import { useAuth } from '@/context/AuthContext';
+import { useAuroraPress } from '@/hooks/useAuroraPress';
+import { resolveMediaUrl } from '@/services/messageService';
 import {
   onStatusCreated,
   onStatusDeleted,
@@ -44,16 +56,129 @@ interface ViewerSession {
   initialIndex: number;
 }
 
-const getStatusPreviewLabel = (status: StatusItem): string => {
-  if (status.type === 'image') {
-    return status.text ? `📷 ${status.text}` : '📷 Photo';
-  }
-  return status.text;
+const STORY_RING_GRADIENT = ['#25D366', '#128C7E', '#075E54'] as const;
+
+interface MyStatusRingProps {
+  firstStatus: StatusItem;
+  count: number;
+  ringColor: string;
+  size?: number;
+}
+
+const MyStatusRing: React.FC<MyStatusRingProps> = ({
+  firstStatus,
+  count,
+  ringColor,
+  size = 58,
+}) => {
+  const strokeWidth = 2.5;
+  const r = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * r;
+  const center = size / 2;
+  const innerSize = size - strokeWidth * 2 - 4;
+  const resolvedMedia = resolveMediaUrl(firstStatus.mediaUrl);
+  const bgColors: readonly [string, string] =
+    Array.isArray(firstStatus.backgroundColors) &&
+    firstStatus.backgroundColors.length >= 2
+      ? [firstStatus.backgroundColors[0], firstStatus.backgroundColors[1]]
+      : ['#075E54', '#128C7E'];
+
+  const gapPx =
+    count <= 1 ? 0 : Math.min(7, Math.max(3, (circumference / count) * 0.35));
+  const dashPx =
+    count <= 1
+      ? circumference
+      : Math.max(1.5, (circumference - count * gapPx) / count - strokeWidth);
+
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        alignItems: 'center',
+        justifyContent: 'center',
+        position: 'relative',
+      }}
+    >
+      <Svg
+        width={size}
+        height={size}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      >
+        {count <= 1 ? (
+          <Circle
+            cx={center}
+            cy={center}
+            r={r}
+            stroke={ringColor}
+            strokeWidth={strokeWidth}
+            fill="none"
+          />
+        ) : (
+          Array.from({ length: count }, (_, i) => (
+            <Circle
+              key={i}
+              cx={center}
+              cy={center}
+              r={r}
+              stroke={ringColor}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={`${dashPx} ${circumference}`}
+              rotation={-90 + (i * 360) / count}
+              origin={`${center}, ${center}`}
+              fill="none"
+            />
+          ))
+        )}
+      </Svg>
+
+      {firstStatus.type === 'image' && resolvedMedia ? (
+        <Image
+          source={{ uri: resolvedMedia }}
+          style={{
+            width: innerSize,
+            height: innerSize,
+            borderRadius: innerSize / 2,
+          }}
+          contentFit="cover"
+        />
+      ) : (
+        <LinearGradient
+          colors={bgColors}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            width: innerSize,
+            height: innerSize,
+            borderRadius: innerSize / 2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 5,
+          }}
+        >
+          <Text
+            style={{
+              color: '#FFFFFF',
+              fontSize: 8.5,
+              lineHeight: 10,
+              fontWeight: '700',
+              textAlign: 'center',
+            }}
+            numberOfLines={2}
+          >
+            {firstStatus.text}
+          </Text>
+        </LinearGradient>
+      )}
+    </View>
+  );
 };
 
 export default function StatusScreen() {
-  const { user, token } = useAuth();
   const insets = useSafeAreaInsets();
+  const { user, token } = useAuth();
   const { colors, radius, shadows, spacing, typography } = useAuroraTheme();
   const showToast = useToastStore((s) => s.showToast);
 
@@ -62,7 +187,12 @@ export default function StatusScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
-  const [viewerSession, setViewerSession] = useState<ViewerSession | null>(null);
+  const [isViewedExpanded, setIsViewedExpanded] = useState(false);
+  const [viewerSession, setViewerSession] = useState<ViewerSession | null>(
+    null,
+  );
+
+  const fabPress = useAuroraPress(0.92, 0.9);
 
   const currentUserId = user?.id || user?._id || '';
   const myName = user?.fullName || user?.name || 'You';
@@ -148,7 +278,8 @@ export default function StatusScreen() {
             return {
               ...bucket,
               statuses: remaining,
-              latestAt: remaining[remaining.length - 1]?.createdAt || bucket.latestAt,
+              latestAt:
+                remaining[remaining.length - 1]?.createdAt || bucket.latestAt,
               hasUnviewed: remaining.some((s) => !s.hasViewed),
             };
           })
@@ -233,7 +364,13 @@ export default function StatusScreen() {
     });
   };
 
+  const handleOpenComposer = () => {
+    Haptics.selectionAsync().catch(() => { });
+    setIsComposerOpen(true);
+  };
+
   const handleOpenMyStatus = () => {
+    Haptics.selectionAsync().catch(() => { });
     if (myStatuses.length > 0) {
       setViewerSession({ mode: 'mine', initialIndex: 0 });
     } else {
@@ -242,6 +379,7 @@ export default function StatusScreen() {
   };
 
   const handleOpenFriendBucket = (bucket: StatusUserBucket) => {
+    Haptics.selectionAsync().catch(() => { });
     const firstUnviewedIdx = bucket.statuses.findIndex((s) => !s.hasViewed);
     setViewerSession({
       mode: 'friend',
@@ -250,8 +388,10 @@ export default function StatusScreen() {
     });
   };
 
+  const firstMine = myStatuses.length > 0 ? myStatuses[0] : null;
   const latestMine =
     myStatuses.length > 0 ? myStatuses[myStatuses.length - 1] : null;
+
   const activeFriendBucket =
     viewerSession?.mode === 'friend'
       ? updates.find((b) => b.user.id === viewerSession.friendUserId) || null
@@ -261,59 +401,81 @@ export default function StatusScreen() {
       ? myStatuses
       : activeFriendBucket?.statuses || [];
 
-  const recentUpdates = updates.filter((b) => b.hasUnviewed);
-  const viewedUpdates = updates.filter((b) => !b.hasUnviewed);
+  const recentUpdates = useMemo(
+    () => updates.filter((b) => b.hasUnviewed),
+    [updates],
+  );
+  const viewedUpdates = useMemo(
+    () => updates.filter((b) => !b.hasUnviewed),
+    [updates],
+  );
 
-  const renderUpdateCard = (bucket: StatusUserBucket, idx: number) => {
-    const latest = bucket.statuses[bucket.statuses.length - 1];
+  const headerSubtitle =
+    recentUpdates.length > 0
+      ? `${recentUpdates.length} new story update${recentUpdates.length === 1 ? '' : 's'} • 24h`
+      : 'Moments that disappear in 24h';
+
+  const renderUpdateRow = (
+    bucket: StatusUserBucket,
+    idx: number,
+    isLast: boolean,
+  ) => {
+    const timeLabel = formatMessageTime(bucket.latestAt) || 'Just now';
+
     return (
       <Animated.View
         key={bucket.user.id}
-        entering={FadeInDown.duration(220).delay(idx * 45)}
+        entering={FadeInDown.duration(180).delay(Math.min(idx, 8) * 32)}
       >
         <Pressable
           onPress={() => handleOpenFriendBucket(bucket)}
           style={({ pressed }) => [
-            pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+            styles.updateRow,
+            {
+              backgroundColor: pressed ? colors.bg.tertiary : 'transparent',
+              paddingHorizontal: spacing.md + 2,
+              paddingVertical: spacing.md,
+              borderBottomWidth: isLast ? 0 : StyleSheet.hairlineWidth,
+              borderBottomColor: colors.border.subtle,
+              gap: spacing.md,
+            },
           ]}
         >
-          <GlassCard padding={spacing.md}>
-            <View style={[styles.storyRow, { gap: spacing.md }]}>
-              <Avatar
-                name={bucket.user.fullName}
-                avatarUrl={bucket.user.avatarUrl}
-                size={54}
-                hasUnreadRing={bucket.hasUnviewed}
-              />
-              <View style={{ flex: 1 }}>
-                <View style={styles.storyTop}>
-                  <Text
-                    style={[
-                      typography.bodySemiBold,
-                      { color: colors.text.primary },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {bucket.user.fullName}
-                  </Text>
-                  <Text
-                    style={[typography.micro, { color: colors.text.muted }]}
-                  >
-                    {formatMessageTime(bucket.latestAt)}
-                  </Text>
-                </View>
-                <Text
-                  style={[
-                    typography.caption,
-                    { color: colors.text.secondary, marginTop: 3 },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {latest ? getStatusPreviewLabel(latest) : ''}
-                </Text>
-              </View>
+          <Avatar
+            name={bucket.user.fullName}
+            avatarUrl={bucket.user.avatarUrl}
+            size={56}
+            ringGradient={
+              bucket.hasUnviewed ? STORY_RING_GRADIENT : undefined
+            }
+            ringColor={!bucket.hasUnviewed ? colors.border.medium : undefined}
+          />
+
+          <View style={{ flex: 1 }}>
+            <View style={styles.storyTop}>
+              <Text
+                style={[
+                  typography.bodySemiBold,
+                  { color: colors.text.primary, flex: 1 },
+                ]}
+                numberOfLines={1}
+              >
+                {bucket.user.fullName}
+              </Text>
             </View>
-          </GlassCard>
+
+            <View style={styles.storyMetaRow}>
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.text.secondary, flex: 1 },
+                ]}
+                numberOfLines={1}
+              >
+                {timeLabel}
+              </Text>
+            </View>
+          </View>
         </Pressable>
       </Animated.View>
     );
@@ -324,7 +486,36 @@ export default function StatusScreen() {
       style={[styles.safeArea, { backgroundColor: colors.bg.primary }]}
       edges={['top', 'left', 'right']}
     >
-      <AuroraBackground />
+      <View
+        style={{
+          paddingHorizontal: spacing.lg,
+          paddingTop: spacing.md,
+          paddingBottom: spacing.xs,
+        }}
+      >
+        <Text
+          style={[
+            typography.display,
+            {
+              color: colors.text.primary,
+              fontSize: 32,
+              lineHeight: 38,
+              fontWeight: '700',
+              letterSpacing: -0.6,
+            },
+          ]}
+        >
+          Updates
+        </Text>
+        <Text
+          style={[
+            typography.micro,
+            { color: colors.text.secondary, marginTop: 2 },
+          ]}
+        >
+          {headerSubtitle}
+        </Text>
+      </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -335,69 +526,67 @@ export default function StatusScreen() {
               setIsRefreshing(true);
               loadStatuses();
             }}
+            colors={[colors.accent.primary, colors.accent.bright]}
             tintColor={colors.accent.primary}
           />
         }
         contentContainerStyle={{
           paddingHorizontal: spacing.lg,
-          paddingTop: spacing.sm,
-          paddingBottom: Math.max(insets.bottom, spacing.md) + 100,
+          paddingTop: spacing.lg,
+          paddingBottom: Math.max(insets.bottom, spacing.md) + 110,
           gap: spacing.lg,
         }}
       >
-        <View style={styles.header}>
-          <View>
-            <Text style={[typography.display, { color: colors.text.primary }]}>
-              Status
-            </Text>
-            <Text style={[typography.caption, { color: colors.text.secondary }]}>
-              Moments & live updates from your circle
-            </Text>
-          </View>
-          <LinearGradient
-            colors={colors.accent.gradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[styles.orbBadge, shadows.glow, { borderRadius: radius.md }]}
-          >
-            <Sparkles size={18} color={colors.text.onAccent} />
-          </LinearGradient>
-        </View>
-
-        {/* My Status Card */}
-        <Animated.View entering={FadeInDown.duration(220)}>
-          <GlassCard elevated padding={spacing.md}>
+        {/* My Status Section */}
+        <Animated.View entering={FadeInDown.duration(180)}>
+          <GlassCard elevated padding={spacing.md + 2}>
             <View style={[styles.storyRow, { gap: spacing.md }]}>
               <Pressable
                 onPress={handleOpenMyStatus}
                 style={({ pressed }) => [
                   styles.myStatusMain,
                   { gap: spacing.md },
-                  pressed && { opacity: 0.85 },
+                  pressed && { opacity: 0.86 },
                 ]}
                 accessibilityLabel="My Status"
               >
                 <View style={{ position: 'relative' }}>
-                  <Avatar
-                    name={myName}
-                    avatarUrl={user?.avatarUrl}
-                    size={56}
-                    hasUnreadRing={myStatuses.length > 0}
-                  />
-                  {myStatuses.length === 0 ? (
-                    <LinearGradient
-                      colors={colors.accent.gradient}
-                      style={[
-                        styles.addBadge,
-                        {
-                          borderRadius: radius.full,
-                          borderColor: colors.bg.secondary,
-                        },
-                      ]}
-                    >
-                      <Plus size={12} color={colors.text.onAccent} />
-                    </LinearGradient>
-                  ) : null}
+                  {firstMine ? (
+                    <MyStatusRing
+                      firstStatus={firstMine}
+                      count={myStatuses.length}
+                      ringColor={colors.accent.bright}
+                      size={58}
+                    />
+                  ) : (
+                    <>
+                      <Avatar
+                        name={myName}
+                        avatarUrl={user?.avatarUrl}
+                        size={58}
+                        ringColor={colors.border.subtle}
+                      />
+                      <Pressable
+                        onPress={handleOpenComposer}
+                        hitSlop={6}
+                        style={[
+                          styles.addBadge,
+                          {
+                            backgroundColor: colors.accent.bright,
+                            borderRadius: radius.full,
+                            borderColor: colors.bg.secondary,
+                          },
+                        ]}
+                        accessibilityLabel="Create status"
+                      >
+                        <Plus
+                          size={12}
+                          color={colors.text.onAccent}
+                          strokeWidth={3}
+                        />
+                      </Pressable>
+                    </>
+                  )}
                 </View>
 
                 <View style={{ flex: 1 }}>
@@ -409,84 +598,291 @@ export default function StatusScreen() {
                   >
                     My Status
                   </Text>
+
                   <Text
                     style={[
                       typography.caption,
-                      { color: colors.text.muted, marginTop: 2 },
+                      { color: colors.text.secondary, marginTop: 3 },
                     ]}
                     numberOfLines={1}
                   >
                     {latestMine
-                      ? `${myStatuses.length} update${myStatuses.length > 1 ? 's' : ''} • ${formatMessageTime(latestMine.createdAt) || 'Just now'}`
-                      : 'Tap to add a photo or text update'}
+                      ? formatMessageTime(latestMine.createdAt) || 'Just now'
+                      : 'Tap to share a photo or text update'}
                   </Text>
                 </View>
               </Pressable>
 
               <IconButton
-                icon={<Plus size={18} color={colors.text.primary} />}
-                onPress={() => setIsComposerOpen(true)}
-                accessibilityLabel="Add new status"
+                icon={<Camera size={19} color={colors.icon.accent} />}
+                variant="tint"
+                size={38}
+                onPress={handleOpenComposer}
+                accessibilityLabel="Add photo or text status"
               />
             </View>
           </GlassCard>
         </Animated.View>
 
-        {isLoading ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="small" color={colors.accent.primary} />
-          </View>
-        ) : updates.length === 0 ? (
-          <GlassCard padding={spacing.lg}>
-            <Text
-              style={[
-                typography.caption,
-                { color: colors.text.muted, textAlign: 'center' },
-              ]}
+        {/* Horizontal Story Ring Carousel (unviewed stories only) */}
+        {recentUpdates.length > 0 ? (
+          <Animated.View
+            entering={FadeInDown.duration(200).delay(30)}
+            style={{ gap: spacing.xs + 2 }}
+          >
+            <View style={styles.sectionHeaderRow}>
+              <Text
+                style={[
+                  typography.micro,
+                  {
+                    color: colors.text.secondary,
+                    letterSpacing: 1.1,
+                    fontWeight: '700',
+                    marginLeft: spacing.xs,
+                  },
+                ]}
+              >
+                STORIES
+              </Text>
+              <Text style={[typography.micro, { color: colors.text.muted }]}>
+                {recentUpdates.length} active
+              </Text>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                gap: spacing.md,
+                paddingVertical: spacing.xs,
+                paddingHorizontal: 2,
+              }}
             >
-              No friend status updates yet. Updates disappear after 24 hours.
-            </Text>
-          </GlassCard>
+              {recentUpdates.map((bucket) => (
+                <Pressable
+                  key={`strip-${bucket.user.id}`}
+                  onPress={() => handleOpenFriendBucket(bucket)}
+                  style={({ pressed }) => [
+                    styles.storyTile,
+                    pressed && { transform: [{ scale: 0.95 }], opacity: 0.9 },
+                  ]}
+                >
+                  <View style={{ position: 'relative' }}>
+                    <Avatar
+                      name={bucket.user.fullName}
+                      avatarUrl={bucket.user.avatarUrl}
+                      size={66}
+                      ringGradient={
+                        bucket.hasUnviewed ? STORY_RING_GRADIENT : undefined
+                      }
+                      ringColor={
+                        !bucket.hasUnviewed ? colors.border.medium : undefined
+                      }
+                    />
+                    {bucket.statuses.length > 1 ? (
+                      <View
+                        style={[
+                          styles.storyCountDot,
+                          {
+                            backgroundColor: bucket.hasUnviewed
+                              ? colors.accent.primary
+                              : colors.bg.tertiary,
+                            borderColor: colors.bg.primary,
+                            borderRadius: radius.full,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            typography.micro,
+                            {
+                              color: bucket.hasUnviewed
+                                ? colors.text.onAccent
+                                : colors.text.secondary,
+                              fontSize: 9.5,
+                              lineHeight: 11,
+                              fontWeight: '700',
+                            },
+                          ]}
+                        >
+                          {bucket.statuses.length}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <Text
+                    style={[
+                      typography.micro,
+                      {
+                        color: bucket.hasUnviewed
+                          ? colors.text.primary
+                          : colors.text.secondary,
+                        marginTop: spacing.xs + 2,
+                        fontWeight: bucket.hasUnviewed ? '600' : '500',
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {bucket.user.fullName.split(' ')[0]}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </Animated.View>
+        ) : null}
+
+        {isLoading ? (
+          <LoadingState message="Loading updates..." />
+        ) : updates.length === 0 ? (
+          <EmptyState
+            icon={<CircleDot size={28} color={colors.icon.accent} />}
+            title="No status updates yet"
+            description="Share a photo or note with your contacts, or pull down to refresh for new updates."
+            actionLabel="Create Status"
+            onAction={handleOpenComposer}
+          />
         ) : (
           <>
             {recentUpdates.length > 0 ? (
               <View style={{ gap: spacing.sm }}>
-                <Text
-                  style={[
-                    typography.micro,
-                    {
-                      color: colors.text.muted,
-                      letterSpacing: 1.4,
-                      fontWeight: '700',
-                    },
-                  ]}
-                >
-                  RECENT UPDATES
-                </Text>
-                {recentUpdates.map((bucket, idx) => renderUpdateCard(bucket, idx))}
+                <View style={styles.sectionHeaderRow}>
+                  <Text
+                    style={[
+                      typography.micro,
+                      {
+                        color: colors.text.secondary,
+                        letterSpacing: 1.1,
+                        fontWeight: '700',
+                        marginLeft: spacing.xs,
+                      },
+                    ]}
+                  >
+                    RECENT UPDATES
+                  </Text>
+                  <View
+                    style={[
+                      styles.sectionCountBadge,
+                      {
+                        backgroundColor: colors.accent.brightSoft,
+                        borderRadius: radius.full,
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        typography.micro,
+                        {
+                          color: colors.accent.primary,
+                          fontWeight: '700',
+                          fontSize: 10.5,
+                        },
+                      ]}
+                    >
+                      {recentUpdates.length}
+                    </Text>
+                  </View>
+                </View>
+
+                <GlassCard padding={0}>
+                  {recentUpdates.map((bucket, idx) =>
+                    renderUpdateRow(
+                      bucket,
+                      idx,
+                      idx === recentUpdates.length - 1,
+                    ),
+                  )}
+                </GlassCard>
               </View>
             ) : null}
 
             {viewedUpdates.length > 0 ? (
               <View style={{ gap: spacing.sm }}>
-                <Text
-                  style={[
-                    typography.micro,
-                    {
-                      color: colors.text.muted,
-                      letterSpacing: 1.4,
-                      fontWeight: '700',
-                    },
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => { });
+                    setIsViewedExpanded((prev) => !prev);
+                  }}
+                  hitSlop={8}
+                  style={({ pressed }) => [
+                    styles.sectionHeaderRow,
+                    { paddingVertical: 4 },
+                    pressed && { opacity: 0.7 },
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isViewedExpanded
+                      ? 'Hide viewed updates'
+                      : 'Show viewed updates'
+                  }
                 >
-                  VIEWED UPDATES
-                </Text>
-                {viewedUpdates.map((bucket, idx) => renderUpdateCard(bucket, idx))}
+                  <Text
+                    style={[
+                      typography.micro,
+                      {
+                        color: colors.text.secondary,
+                        letterSpacing: 1.1,
+                        fontWeight: '700',
+                        marginLeft: spacing.xs,
+                      },
+                    ]}
+                  >
+                    VIEWED UPDATES
+                  </Text>
+                  {isViewedExpanded ? (
+                    <ChevronDown size={16} color={colors.icon.secondary} />
+                  ) : (
+                    <ChevronRight size={16} color={colors.icon.secondary} />
+                  )}
+                </Pressable>
+
+                {isViewedExpanded ? (
+                  <GlassCard padding={0}>
+                    {viewedUpdates.map((bucket, idx) =>
+                      renderUpdateRow(
+                        bucket,
+                        idx,
+                        idx === viewedUpdates.length - 1,
+                      ),
+                    )}
+                  </GlassCard>
+                ) : null}
               </View>
             ) : null}
           </>
         )}
       </ScrollView>
+
+      {/* Floating Add Status Button */}
+      <Animated.View
+        style={[
+          fabPress.animatedStyle,
+          styles.fabWrap,
+          {
+            bottom: Math.max(insets.bottom, 10) + 74,
+            right: spacing.lg,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={handleOpenComposer}
+          onPressIn={fabPress.onPressIn}
+          onPressOut={fabPress.onPressOut}
+          style={[
+            styles.fab,
+            shadows.glow,
+            {
+              backgroundColor: colors.accent.primary,
+              borderRadius: radius.lg,
+            },
+          ]}
+          accessibilityLabel="Post new status"
+        >
+          <PenLine size={22} color={colors.text.onAccent} />
+        </Pressable>
+      </Animated.View>
 
       <StatusComposerModal
         visible={isComposerOpen}
@@ -524,14 +920,27 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  header: {
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  orbBadge: {
-    width: 40,
-    height: 40,
+  sectionCountBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storyTile: {
+    width: 72,
+    alignItems: 'center',
+  },
+  storyCountDot: {
+    position: 'absolute',
+    right: -1,
+    top: -1,
+    minWidth: 19,
+    height: 19,
+    paddingHorizontal: 4,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -544,24 +953,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  updateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   storyTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  storyMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 3,
+  },
   addBadge: {
     position: 'absolute',
-    right: -2,
-    bottom: -2,
+    right: -1,
+    bottom: -1,
     width: 22,
     height: 22,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  loadingWrap: {
-    paddingVertical: 24,
+  fabWrap: {
+    position: 'absolute',
+    zIndex: 20,
+  },
+  fab: {
+    width: 54,
+    height: 54,
     alignItems: 'center',
+    justifyContent: 'center',
   },
 });

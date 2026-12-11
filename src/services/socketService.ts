@@ -178,6 +178,17 @@ export interface CallActionAck {
 
 let socket: Socket | null = null;
 let currentAuthToken: string | null = null;
+const pendingOutgoingMessages: ChatMessage[] = [];
+const ackedDeliveredMessageIds = new Set<string>();
+
+const flushPendingOutgoingMessages = (activeSocket: Socket) => {
+  if (!activeSocket.connected || pendingOutgoingMessages.length === 0) return;
+  const queued = pendingOutgoingMessages.splice(0, pendingOutgoingMessages.length);
+  logUserActivity('SOCKET', `[TICK] Flushing ${queued.length} queued outgoing message(s) after socket connect`);
+  for (const msg of queued) {
+    activeSocket.emit('send_message', msg);
+  }
+};
 
 export const connectSocket = (authToken?: string): Socket => {
   if (authToken) {
@@ -201,6 +212,9 @@ export const connectSocket = (authToken?: string): Socket => {
 
     socket.on('connect', () => {
       logUserActivity('SOCKET', `Socket connected to server (ID: ${socket?.id})`);
+      if (socket) {
+        flushPendingOutgoingMessages(socket);
+      }
     });
 
     socket.on('disconnect', (reason) => {
@@ -225,21 +239,31 @@ export const connectSocket = (authToken?: string): Socket => {
 };
 
 export const sendMessage = (message: ChatMessage): void => {
-  if (!socket?.connected) {
-    logUserActivity('ERROR', 'Socket is not connected. Message could not be transmitted.', {
-      message,
+  const activeSocket = connectSocket();
+  if (!activeSocket.connected) {
+    if (pendingOutgoingMessages.length < 50) {
+      pendingOutgoingMessages.push(message);
+    }
+    logUserActivity('SOCKET', '[TICK] Socket offline during send_message; queued until connect', {
+      clientTempId: message.clientTempId || message.id || null,
+      receiverId: message.receiverId,
+      queueSize: pendingOutgoingMessages.length,
     });
-    console.warn('Socket is not connected. Message not sent.');
     return;
   }
 
-  logUserActivity('SOCKET', 'Emitting "send_message" event to server', {
+  logUserActivity('SOCKET', '[TICK] Emitting "send_message" to server', {
+    clientTempId: message.clientTempId || message.id || null,
     senderId: message.senderId,
     receiverId: message.receiverId,
     messageType: message.messageType || 'text',
     textLength: message.text?.length || 0,
+    mediaUrl: message.mediaUrl || null,
+    fileName: message.fileName || null,
+    fileSize: message.fileSize ?? null,
+    mimeType: message.mimeType || null,
   });
-  socket.emit('send_message', message);
+  activeSocket.emit('send_message', message);
 };
 
 export const deleteMessageSocket = (
@@ -299,6 +323,10 @@ export const onReceiveMessage = (
       receiverId: message.receiverId,
       messageType: message.messageType || 'text',
       textLength: message.text?.length || 0,
+      mediaUrl: message.mediaUrl || null,
+      fileName: message.fileName || null,
+      fileSize: message.fileSize ?? null,
+      mimeType: message.mimeType || null,
     });
     callback(message);
   };
@@ -312,11 +340,11 @@ export const onReceiveMessage = (
 };
 
 export const onMessageError = (
-  callback: (errorData: { message: string; error?: string }) => void,
+  callback: (errorData: { message: string; error?: string; clientTempId?: string }) => void,
 ): (() => void) => {
   const activeSocket = connectSocket();
 
-  const handler = (errorData: { message: string; error?: string }) => {
+  const handler = (errorData: { message: string; error?: string; clientTempId?: string }) => {
     logUserActivity('ERROR', 'Received message_error event from server', errorData);
     callback(errorData);
   };
@@ -330,9 +358,17 @@ export const onMessageError = (
 
 // Notify server that a message was received and is delivered to this device
 export const notifyMessageDelivered = (messageId: string): void => {
-  if (!messageId) return;
+  if (!messageId || messageId.startsWith('temp-')) return;
+  if (ackedDeliveredMessageIds.has(messageId)) return;
+  ackedDeliveredMessageIds.add(messageId);
+  if (ackedDeliveredMessageIds.size > 200) {
+    const oldest = ackedDeliveredMessageIds.values().next().value;
+    if (oldest) ackedDeliveredMessageIds.delete(oldest);
+  }
   const activeSocket = connectSocket();
-  logUserActivity('SOCKET', `Emitting "message_delivered" for message ID: ${messageId}`);
+  logUserActivity('SOCKET', `[TICK] Emitting "message_delivered" ack for messageId=${messageId}`, {
+    socketConnected: activeSocket.connected,
+  });
   activeSocket.emit('message_delivered', { messageId });
 };
 
@@ -340,7 +376,11 @@ export const notifyMessageDelivered = (messageId: string): void => {
 export const markMessagesSeen = (contactId: string, messageId?: string): void => {
   if (!contactId && !messageId) return;
   const activeSocket = connectSocket();
-  logUserActivity('SOCKET', `Emitting "mark_messages_seen" for contact: ${contactId}`);
+  logUserActivity('SOCKET', `[TICK] Emitting "mark_messages_seen" for contact=${contactId}`, {
+    contactId,
+    messageId: messageId || null,
+    socketConnected: activeSocket.connected,
+  });
   activeSocket.emit('mark_messages_seen', { contactId, messageId });
 };
 
@@ -350,19 +390,29 @@ export const onMessageStatusUpdate = (
 ): (() => void) => {
   const activeSocket = connectSocket();
 
-  const handleUpdate = (update: MessageStatusUpdate) => {
-    logUserActivity('SOCKET', `Received message status update: ${update.status}`, update);
+  const handleUpdate = (eventName: string) => (update: MessageStatusUpdate) => {
+    logUserActivity('SOCKET', `[TICK] Received "${eventName}" (${update.status})`, {
+      messageId: update.messageId || null,
+      messageIdsCount: update.messageIds?.length || 0,
+      senderId: update.senderId || null,
+      receiverId: update.receiverId || null,
+      byUserId: update.byUserId || null,
+    });
     callback(update);
   };
 
-  activeSocket.on('message_status_update', handleUpdate);
-  activeSocket.on('messages_delivered', handleUpdate);
-  activeSocket.on('messages_seen', handleUpdate);
+  const handleSingleUpdate = handleUpdate('message_status_update');
+  const handleBulkDelivered = handleUpdate('messages_delivered');
+  const handleBulkSeen = handleUpdate('messages_seen');
+
+  activeSocket.on('message_status_update', handleSingleUpdate);
+  activeSocket.on('messages_delivered', handleBulkDelivered);
+  activeSocket.on('messages_seen', handleBulkSeen);
 
   return () => {
-    activeSocket.off('message_status_update', handleUpdate);
-    activeSocket.off('messages_delivered', handleUpdate);
-    activeSocket.off('messages_seen', handleUpdate);
+    activeSocket.off('message_status_update', handleSingleUpdate);
+    activeSocket.off('messages_delivered', handleBulkDelivered);
+    activeSocket.off('messages_seen', handleBulkSeen);
   };
 };
 
@@ -373,8 +423,16 @@ export const onMessageSent = (
   const activeSocket = connectSocket();
 
   const handleSent = (message: ChatMessage) => {
-    logUserActivity('SOCKET', 'Received "message_sent" confirmation from server', {
+    logUserActivity('SOCKET', '[TICK] Received "message_sent" confirmation from server', {
       id: message._id || message.id,
+      clientTempId: message.clientTempId || null,
+      status: message.status || 'sent',
+      receiverId: message.receiverId,
+      messageType: message.messageType || 'text',
+      mediaUrl: message.mediaUrl || null,
+      fileName: message.fileName || null,
+      fileSize: message.fileSize ?? null,
+      mimeType: message.mimeType || null,
     });
     callback(message);
   };
@@ -483,6 +541,26 @@ const subscribeSocketEvent = <T>(
 ): (() => void) => {
   const activeSocket = connectSocket();
   const handler = (payload: T) => {
+    if (eventName.startsWith('call:')) {
+      logUserActivity('SOCKET', `Received "${eventName}"`, {
+        socketId: activeSocket.id || null,
+        payload:
+          payload && typeof payload === 'object'
+            ? {
+                ...(payload as Record<string, unknown>),
+                livekit: (payload as { livekit?: LiveKitConnectionInfo }).livekit
+                  ? {
+                      configured: (payload as { livekit?: LiveKitConnectionInfo }).livekit?.configured,
+                      url: (payload as { livekit?: LiveKitConnectionInfo }).livekit?.url,
+                      hasToken: Boolean(
+                        (payload as { livekit?: LiveKitConnectionInfo }).livekit?.token,
+                      ),
+                    }
+                  : undefined,
+              }
+            : String(payload),
+      });
+    }
     callback(payload);
   };
   activeSocket.on(eventName, handler);
@@ -501,7 +579,20 @@ export const emitInitiateCall = (
     socketConnected: activeSocket.connected,
     socketId: activeSocket.id || null,
   });
-  activeSocket.emit('call:initiate', { receiverId, callType }, ack);
+  activeSocket.emit('call:initiate', { receiverId, callType }, (res: CallActionAck) => {
+    logUserActivity('SOCKET', 'Ack received for "call:initiate"', {
+      success: res?.success,
+      callId: res?.call?.id || null,
+      roomName: res?.call?.roomName || null,
+      status: res?.call?.status || null,
+      reason: res?.reason || null,
+      message: res?.message || null,
+      livekitConfigured: Boolean(res?.livekit?.configured),
+      livekitUrl: res?.livekit?.url || null,
+      hasToken: Boolean(res?.livekit?.token),
+    });
+    ack?.(res);
+  });
 };
 
 export const emitAcceptCall = (
@@ -509,8 +600,22 @@ export const emitAcceptCall = (
   ack?: (response: CallActionAck) => void,
 ): void => {
   const activeSocket = connectSocket();
-  logUserActivity('SOCKET', `Emitting "call:accept" for call ${callId}`);
-  activeSocket.emit('call:accept', { callId }, ack);
+  logUserActivity('SOCKET', `Emitting "call:accept" for call ${callId}`, {
+    socketConnected: activeSocket.connected,
+    socketId: activeSocket.id || null,
+  });
+  activeSocket.emit('call:accept', { callId }, (res: CallActionAck) => {
+    logUserActivity('SOCKET', 'Ack received for "call:accept"', {
+      callId,
+      success: res?.success,
+      reason: res?.reason || null,
+      message: res?.message || null,
+      livekitConfigured: Boolean(res?.livekit?.configured),
+      livekitUrl: res?.livekit?.url || null,
+      hasToken: Boolean(res?.livekit?.token),
+    });
+    ack?.(res);
+  });
 };
 
 export const emitRejectCall = (
@@ -518,8 +623,18 @@ export const emitRejectCall = (
   ack?: (response: CallActionAck) => void,
 ): void => {
   const activeSocket = connectSocket();
-  logUserActivity('SOCKET', `Emitting "call:reject" for call ${callId}`);
-  activeSocket.emit('call:reject', { callId }, ack);
+  logUserActivity('SOCKET', `Emitting "call:reject" for call ${callId}`, {
+    socketConnected: activeSocket.connected,
+    socketId: activeSocket.id || null,
+  });
+  activeSocket.emit('call:reject', { callId }, (res: CallActionAck) => {
+    logUserActivity('SOCKET', 'Ack received for "call:reject"', {
+      callId,
+      success: res?.success,
+      message: res?.message || null,
+    });
+    ack?.(res);
+  });
 };
 
 export const emitEndCall = (
@@ -527,8 +642,18 @@ export const emitEndCall = (
   ack?: (response: CallActionAck) => void,
 ): void => {
   const activeSocket = connectSocket();
-  logUserActivity('SOCKET', `Emitting "call:end" for call ${callId}`);
-  activeSocket.emit('call:end', { callId }, ack);
+  logUserActivity('SOCKET', `Emitting "call:end" for call ${callId}`, {
+    socketConnected: activeSocket.connected,
+    socketId: activeSocket.id || null,
+  });
+  activeSocket.emit('call:end', { callId }, (res: CallActionAck) => {
+    logUserActivity('SOCKET', 'Ack received for "call:end"', {
+      callId,
+      success: res?.success,
+      message: res?.message || null,
+    });
+    ack?.(res);
+  });
 };
 
 export const onCallOutgoing = (cb: (event: CallOutgoingEvent) => void) =>
@@ -587,6 +712,8 @@ export const disconnectSocket = (): void => {
 
 // Reset and destroy socket completely (e.g. on user logout)
 export const resetSocket = (): void => {
+  pendingOutgoingMessages.length = 0;
+  ackedDeliveredMessageIds.clear();
   if (socket) {
     logUserActivity('SOCKET', 'Terminating socket completely on user logout');
     socket.disconnect();

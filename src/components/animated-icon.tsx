@@ -1,68 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Dimensions,
-  Platform,
-  StyleSheet,
-  Text,
-  useColorScheme,
-  View,
-} from 'react-native';
+import { Dimensions, Platform, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  Easing,
-  Keyframe,
-} from 'react-native-reanimated';
+import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useAuth } from '@/context/AuthContext';
+import { useThemeStore } from '@/store/useThemeStore';
+import { DarkAuroraColors, LightAuroraColors } from '@/theme';
 
-// Keep native splash screen locked until our animated overlay is mounted
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-// Entrance Keyframes for smooth 60fps animations
 const logoEntrance = new Keyframe({
   0: {
     transform: [{ scale: 0.92 }],
-    opacity: 0.88,
-  },
-  45: {
-    transform: [{ scale: 1.05 }],
-    easing: Easing.out(Easing.cubic),
+    opacity: 0.85,
   },
   100: {
-    transform: [{ scale: 1.0 }],
+    transform: [{ scale: 1 }],
     opacity: 1,
-    easing: Easing.inOut(Easing.cubic),
-  },
-});
-
-const haloGlow = new Keyframe({
-  0: {
-    opacity: 0,
-    transform: [{ scale: 0.85 }],
-  },
-  50: {
-    opacity: 0.42,
-    transform: [{ scale: 1.18 }],
-    easing: Easing.inOut(Easing.quad),
-  },
-  100: {
-    opacity: 0.25,
-    transform: [{ scale: 1.0 }],
-    easing: Easing.inOut(Easing.quad),
+    easing: Easing.out(Easing.cubic),
   },
 });
 
 const brandEntrance = new Keyframe({
   0: {
     opacity: 0,
-    transform: [{ translateY: 16 }],
+    transform: [{ translateY: 12 }],
   },
-  25: {
+  30: {
     opacity: 0,
-    transform: [{ translateY: 16 }],
+    transform: [{ translateY: 12 }],
   },
   100: {
     opacity: 1,
@@ -74,11 +43,11 @@ const brandEntrance = new Keyframe({
 const footerEntrance = new Keyframe({
   0: {
     opacity: 0,
-    transform: [{ translateY: 14 }],
+    transform: [{ translateY: 10 }],
   },
   45: {
     opacity: 0,
-    transform: [{ translateY: 14 }],
+    transform: [{ translateY: 10 }],
   },
   100: {
     opacity: 1,
@@ -87,7 +56,6 @@ const footerEntrance = new Keyframe({
   },
 });
 
-// Exit Keyframe: smooth subtle zoom and fluid dissolve
 const splashExit = new Keyframe({
   0: {
     opacity: 1,
@@ -95,7 +63,7 @@ const splashExit = new Keyframe({
   },
   100: {
     opacity: 0,
-    transform: [{ scale: 1.15 }],
+    transform: [{ scale: 1.06 }],
     easing: Easing.bezier(0.25, 0.1, 0.25, 1),
   },
 });
@@ -104,9 +72,12 @@ interface AnimatedSplashOverlayProps {
   isLoading?: boolean;
 }
 
-export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSplashOverlayProps) {
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+export function AnimatedSplashOverlay({
+  isLoading: propIsLoading,
+}: AnimatedSplashOverlayProps) {
+  const mode = useThemeStore((s) => s.mode);
+  const isDark = mode === 'dark';
+  const palette = isDark ? DarkAuroraColors : LightAuroraColors;
 
   const auth = useAuth();
   const isAppLoading = propIsLoading ?? auth?.isLoading ?? false;
@@ -115,16 +86,14 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
   const [minTimeElapsed, setMinTimeElapsed] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
 
-  // Guarantee minimum duration of 1200ms so branding is appreciated and never flickers
   useEffect(() => {
     const minTimer = setTimeout(() => {
       setMinTimeElapsed(true);
-    }, 1200);
+    }, 1050);
 
-    // Safety fallback: ensure splash never stays stuck longer than 3500ms
     const safetyTimer = setTimeout(() => {
       setIsDismissing(true);
-    }, 3500);
+    }, 3200);
 
     return () => {
       clearTimeout(minTimer);
@@ -132,7 +101,6 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
     };
   }, []);
 
-  // Synchronized exit when both min time elapsed AND auth check is resolved
   useEffect(() => {
     if (minTimeElapsed && !isAppLoading && !isDismissing) {
       const dismissTimer = setTimeout(() => {
@@ -142,32 +110,11 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
     }
   }, [minTimeElapsed, isAppLoading, isDismissing]);
 
-  // Dynamic Theme Colors (Aurora)
-  const bgColor = isDark ? '#0A0E1A' : '#F3F5FB';
-  const titleColor = isDark ? '#F5F7FA' : '#0F172A';
-  const subtitleColor = isDark ? '#9BA3B4' : '#475569';
-  const brandGreen = '#6C5CE7';
-  const glowColor = isDark
-    ? 'rgba(108, 92, 231, 0.34)'
-    : 'rgba(108, 92, 231, 0.16)';
-
   if (!visible) return null;
 
   const renderContent = (isExitPhase: boolean) => (
     <>
-      {/* Center Branding Container */}
       <View style={styles.centerContainer}>
-        {/* Ambient Halo Glow */}
-        {isExitPhase ? (
-          <View style={[styles.glowHalo, { backgroundColor: glowColor, opacity: 0 }]} />
-        ) : (
-          <Animated.View
-            entering={haloGlow.duration(1200)}
-            style={[styles.glowHalo, { backgroundColor: glowColor }]}
-          />
-        )}
-
-        {/* App Icon with Subtle Elevation */}
         {isExitPhase ? (
           <View style={styles.iconWrapper}>
             <Image
@@ -179,7 +126,7 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
           </View>
         ) : (
           <Animated.View
-            entering={logoEntrance.duration(700)}
+            entering={logoEntrance.duration(560)}
             style={styles.iconWrapper}
           >
             <Image
@@ -191,59 +138,77 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
           </Animated.View>
         )}
 
-        {/* App Title & Slogan */}
         {isExitPhase ? (
           <View style={[styles.brandContainer, { opacity: 0 }]}>
-            <Text style={[styles.brandTitle, { color: titleColor }]}>TAVRA</Text>
-            <Text style={[styles.brandSubtitle, { color: subtitleColor }]}>
+            <Text style={[styles.brandTitle, { color: palette.text.primary }]}>
+              TAVRA
+            </Text>
+            <Text
+              style={[styles.brandSubtitle, { color: palette.text.secondary }]}
+            >
               Simple • Secure • Reliable
             </Text>
           </View>
         ) : (
           <Animated.View
-            entering={brandEntrance.duration(650)}
+            entering={brandEntrance.duration(540)}
             style={styles.brandContainer}
           >
-            <Text style={[styles.brandTitle, { color: titleColor }]}>TAVRA</Text>
-            <Text style={[styles.brandSubtitle, { color: subtitleColor }]}>
+            <Text style={[styles.brandTitle, { color: palette.text.primary }]}>
+              TAVRA
+            </Text>
+            <Text
+              style={[styles.brandSubtitle, { color: palette.text.secondary }]}
+            >
               Simple • Secure • Reliable
             </Text>
           </Animated.View>
         )}
       </View>
 
-      {/* Bottom Footer (WhatsApp Signature Style) */}
       {isExitPhase ? (
         <View style={[styles.footerContainer, { opacity: 0 }]}>
-          <Text style={[styles.fromText, { color: subtitleColor }]}>from</Text>
-          <Text style={[styles.companyText, { color: brandGreen }]}>TAVRA</Text>
+          <Text style={[styles.fromText, { color: palette.text.secondary }]}>
+            from
+          </Text>
+          <Text style={[styles.companyText, { color: palette.accent.primary }]}>
+            TAVRA
+          </Text>
           <View style={styles.encryptionRow}>
             <Ionicons
               name="lock-closed"
               size={12}
-              color={brandGreen}
+              color={palette.accent.primary}
               style={styles.lockIcon}
             />
-            <Text style={[styles.encryptionText, { color: subtitleColor }]}>
+            <Text
+              style={[styles.encryptionText, { color: palette.text.secondary }]}
+            >
               End-to-end encrypted
             </Text>
           </View>
         </View>
       ) : (
         <Animated.View
-          entering={footerEntrance.duration(700)}
+          entering={footerEntrance.duration(580)}
           style={styles.footerContainer}
         >
-          <Text style={[styles.fromText, { color: subtitleColor }]}>from</Text>
-          <Text style={[styles.companyText, { color: brandGreen }]}>TAVRA</Text>
+          <Text style={[styles.fromText, { color: palette.text.secondary }]}>
+            from
+          </Text>
+          <Text style={[styles.companyText, { color: palette.accent.primary }]}>
+            TAVRA
+          </Text>
           <View style={styles.encryptionRow}>
             <Ionicons
               name="lock-closed"
               size={12}
-              color={brandGreen}
+              color={palette.accent.primary}
               style={styles.lockIcon}
             />
-            <Text style={[styles.encryptionText, { color: subtitleColor }]}>
+            <Text
+              style={[styles.encryptionText, { color: palette.text.secondary }]}
+            >
               End-to-end encrypted
             </Text>
           </View>
@@ -254,13 +219,13 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
 
   return isDismissing ? (
     <Animated.View
-      entering={splashExit.duration(420).withCallback((finished) => {
+      entering={splashExit.duration(340).withCallback((finished) => {
         'worklet';
         if (finished) {
           scheduleOnRN(setVisible, false);
         }
       })}
-      style={[styles.splashOverlay, { backgroundColor: bgColor }]}
+      style={[styles.splashOverlay, { backgroundColor: palette.bg.primary }]}
       pointerEvents="none"
     >
       {renderContent(true)}
@@ -270,14 +235,13 @@ export function AnimatedSplashOverlay({ isLoading: propIsLoading }: AnimatedSpla
       onLayout={() => {
         SplashScreen.hideAsync().catch(() => {});
       }}
-      style={[styles.splashOverlay, { backgroundColor: bgColor }]}
+      style={[styles.splashOverlay, { backgroundColor: palette.bg.primary }]}
     >
       {renderContent(false)}
     </View>
   );
 }
 
-// Retain AnimatedIcon for backward compatibility
 const INITIAL_SCALE_FACTOR = Dimensions.get('screen').height / 90;
 const DURATION = 600;
 
@@ -320,12 +284,24 @@ const glowKeyframe = new Keyframe({
 export function AnimatedIcon() {
   return (
     <View style={styles.iconContainer}>
-      <Animated.View entering={glowKeyframe.duration(60 * 1000 * 4)} style={styles.glow}>
-        <Image style={styles.glow} source={require('@/assets/images/logo-glow.png')} />
+      <Animated.View
+        entering={glowKeyframe.duration(60 * 1000 * 4)}
+        style={styles.glow}
+      >
+        <Image
+          style={styles.glow}
+          source={require('@/assets/images/logo-glow.png')}
+        />
       </Animated.View>
 
-      <Animated.View entering={keyframe.duration(DURATION)} style={styles.background} />
-      <Animated.View style={styles.imageContainer} entering={logoKeyframe.duration(DURATION)}>
+      <Animated.View
+        entering={keyframe.duration(DURATION)}
+        style={styles.background}
+      />
+      <Animated.View
+        style={styles.imageContainer}
+        entering={logoKeyframe.duration(DURATION)}
+      >
         <Image
           style={styles.image}
           source={require('@/assets/app_icon.png')}
@@ -348,42 +324,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  glowHalo: {
-    position: 'absolute',
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-  },
   iconWrapper: {
-    width: 100,
-    height: 100,
-    borderRadius: 28,
+    width: 92,
+    height: 92,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#6C5CE7',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 18,
-    elevation: 8,
+    shadowColor: '#075E54',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    elevation: 5,
   },
   logoImage: {
-    width: 100,
-    height: 100,
-    borderRadius: 24,
+    width: 92,
+    height: 92,
+    borderRadius: 22,
   },
   brandContainer: {
     alignItems: 'center',
-    marginTop: 24,
+    marginTop: 20,
   },
   brandTitle: {
-    fontSize: 26,
+    fontSize: 25,
     fontWeight: '700',
-    letterSpacing: 3.5,
+    letterSpacing: 3,
   },
   brandSubtitle: {
     fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 1.6,
+    fontWeight: '500',
+    letterSpacing: 1.2,
     marginTop: 6,
     textTransform: 'uppercase',
   },
@@ -394,13 +364,13 @@ const styles = StyleSheet.create({
   },
   fromText: {
     fontSize: 11,
-    letterSpacing: 0.8,
+    letterSpacing: 0.6,
     marginBottom: 2,
   },
   companyText: {
     fontSize: 15,
     fontWeight: '700',
-    letterSpacing: 2.2,
+    letterSpacing: 2,
     marginBottom: 8,
   },
   encryptionRow: {
@@ -413,7 +383,7 @@ const styles = StyleSheet.create({
   encryptionText: {
     fontSize: 11,
     fontWeight: '500',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   imageContainer: {
     justifyContent: 'center',
@@ -438,7 +408,7 @@ const styles = StyleSheet.create({
   },
   background: {
     borderRadius: 40,
-    experimental_backgroundImage: `linear-gradient(180deg, #3C9FFE, #0274DF)`,
+    backgroundColor: '#075E54',
     width: 128,
     height: 128,
     position: 'absolute',

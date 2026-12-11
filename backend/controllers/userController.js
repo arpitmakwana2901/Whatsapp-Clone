@@ -15,9 +15,9 @@ const getAllUsers = async (req, res) => {
   const timestamp = new Date().toLocaleTimeString();
   try {
     console.log(`[BACKEND API] [${timestamp}] 👥 Fetching verified users list`);
-    // Fetch only verified accounts
+    // Fetch only verified accounts (email-verified or mobile-verified)
     const users = await UserModel.find(
-      { isEmailVerified: true },
+      { $or: [{ isEmailVerified: true }, { isMobileVerified: true }] },
       { password: 0 }
     ).sort({ createdAt: -1 });
 
@@ -252,9 +252,15 @@ const registerPushToken = async (req, res) => {
       });
     }
 
-    await UserModel.findByIdAndUpdate(currentUserId, {
-      $addToSet: { expoPushTokens: token },
-    });
+    const updated = await UserModel.findByIdAndUpdate(
+      currentUserId,
+      { $addToSet: { expoPushTokens: token } },
+      { new: true, select: "expoPushTokens userId" }
+    ).lean();
+
+    console.log(
+      `[PUSH TOKEN] ✅ Registered token for user=${currentUserId} (${updated?.userId || "n/a"}), totalTokens=${updated?.expoPushTokens?.length || 1}, token=${token.slice(0, 28)}...`
+    );
 
     return res.status(200).json({
       success: true,
@@ -289,10 +295,14 @@ const removePushToken = async (req, res) => {
       await UserModel.findByIdAndUpdate(currentUserId, {
         $pull: { expoPushTokens: token },
       });
+      console.log(
+        `[PUSH TOKEN] 🗑️ Removed token for user=${currentUserId}: ${token.slice(0, 28)}...`
+      );
     } else {
       await UserModel.findByIdAndUpdate(currentUserId, {
         $set: { expoPushTokens: [] },
       });
+      console.log(`[PUSH TOKEN] 🗑️ Cleared all push tokens for user=${currentUserId}`);
     }
 
     return res.status(200).json({

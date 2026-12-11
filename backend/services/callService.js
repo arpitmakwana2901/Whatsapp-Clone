@@ -228,7 +228,7 @@ const initiateCall = async ({
     metadata: { userId: callerSummary.userId, callType: normalizedCallType },
   });
   console.log(
-    `[CALL] ✅ Created call=${callIdStr} room=${roomName} livekitConfigured=${callerLiveKit.configured} hasCallerToken=${Boolean(callerLiveKit.token)}`
+    `[CALL] ✅ Created call=${callIdStr} room=${roomName} livekitConfigured=${callerLiveKit.configured} livekitUrl=${callerLiveKit.url || "none"} hasCallerToken=${Boolean(callerLiveKit.token)}`
   );
 
   if (io) {
@@ -249,6 +249,7 @@ const initiateCall = async ({
       livekit: callerLiveKit,
       peer: receiverSummary,
     });
+    console.log(`[CALL] 📤 Emitted call:outgoing to caller=${callerIdStr} (roomSize=${callerActiveSockets})`);
 
     io.to(receiverIdStr).emit("call:incoming", {
       callId: callIdStr,
@@ -258,6 +259,7 @@ const initiateCall = async ({
       initiatedAt: callDoc.initiatedAt,
       caller: callerSummary,
     });
+    console.log(`[CALL] 📥 Emitted call:incoming to receiver=${receiverIdStr} (roomSize=${receiverActiveSockets})`);
 
     if (receiverActiveSockets === 0) {
       console.log(
@@ -270,7 +272,12 @@ const initiateCall = async ({
         roomName,
         callType: normalizedCallType,
         caller,
-      }).catch(() => { });
+      }).catch((pushErr) => {
+        console.error(
+          `[CALL] ❌ Incoming call push failed for call=${callIdStr}, receiver=${receiverIdStr}:`,
+          pushErr?.message || pushErr
+        );
+      });
     } else {
       console.log(
         `[CALL] ⚡ Receiver ${receiverIdStr} is online (${receiverActiveSockets} socket(s)); emitted call:incoming via Socket.IO (push skipped)`
@@ -334,20 +341,29 @@ const initiateCall = async ({
  */
 const acceptCall = async ({ callId, userId, io }) => {
   const userIdStr = String(userId || "").trim();
+  console.log(`[CALL] 🤝 acceptCall requested: callId=${callId}, by=${userIdStr}`);
   if (!callId || !mongoose.Types.ObjectId.isValid(callId)) {
+    console.warn(`[CALL] ⚠️ acceptCall rejected: invalid callId="${callId}"`);
     return { success: false, statusCode: 400, message: "Invalid callId." };
   }
 
   const call = await CallModel.findById(callId);
   if (!call) {
+    console.warn(`[CALL] ⚠️ acceptCall rejected: callId=${callId} not found`);
     return { success: false, statusCode: 404, message: "Call not found." };
   }
 
   if (call.receiverId.toString() !== userIdStr) {
+    console.warn(
+      `[CALL] ⚠️ acceptCall forbidden: user=${userIdStr} is not receiver=${call.receiverId.toString()} for call=${callId}`
+    );
     return { success: false, statusCode: 403, message: "Only the receiver can accept this call." };
   }
 
   if (call.status !== "ringing") {
+    console.warn(
+      `[CALL] ⚠️ acceptCall conflict: call=${callId} is in '${call.status}' state`
+    );
     return {
       success: false,
       statusCode: 409,
@@ -372,10 +388,12 @@ const acceptCall = async ({ callId, userId, io }) => {
   const callerIdStr = call.callerId.toString();
   const receiverIdStr = call.receiverId.toString();
   console.log(
-    `[CALL] 🤝 Call accepted: callId=${callIdStr}, by=${userIdStr}, livekitConfigured=${receiverLiveKit.configured}, hasReceiverToken=${Boolean(receiverLiveKit.token)}`
+    `[CALL] 🤝 Call accepted (ringing -> ongoing): callId=${callIdStr}, room=${call.roomName}, by=${userIdStr}, livekitConfigured=${receiverLiveKit.configured}, livekitUrl=${receiverLiveKit.url || "none"}, hasReceiverToken=${Boolean(receiverLiveKit.token)}`
   );
 
   if (io) {
+    const callerSockets = io.sockets.adapter.rooms.get(callerIdStr)?.size || 0;
+    const receiverSockets = io.sockets.adapter.rooms.get(receiverIdStr)?.size || 0;
     const basePayload = {
       callId: callIdStr,
       roomName: call.roomName,
@@ -389,6 +407,9 @@ const acceptCall = async ({ callId, userId, io }) => {
       ...basePayload,
       livekit: receiverLiveKit,
     });
+    console.log(
+      `[CALL] 📡 Emitted call:accepted to caller=${callerIdStr} (sockets=${callerSockets}) and receiver=${receiverIdStr} (sockets=${receiverSockets})`
+    );
   }
 
   return {
@@ -407,20 +428,25 @@ const acceptCall = async ({ callId, userId, io }) => {
  */
 const rejectCall = async ({ callId, userId, io }) => {
   const userIdStr = String(userId || "").trim();
+  console.log(`[CALL] ❌ rejectCall requested: callId=${callId}, by=${userIdStr}`);
   if (!callId || !mongoose.Types.ObjectId.isValid(callId)) {
+    console.warn(`[CALL] ⚠️ rejectCall rejected: invalid callId="${callId}"`);
     return { success: false, statusCode: 400, message: "Invalid callId." };
   }
 
   const call = await CallModel.findById(callId);
   if (!call) {
+    console.warn(`[CALL] ⚠️ rejectCall rejected: call=${callId} not found`);
     return { success: false, statusCode: 404, message: "Call not found." };
   }
 
   if (call.receiverId.toString() !== userIdStr) {
+    console.warn(`[CALL] ⚠️ rejectCall forbidden: user=${userIdStr} is not receiver for call=${callId}`);
     return { success: false, statusCode: 403, message: "Only the receiver can reject this call." };
   }
 
   if (call.status !== "ringing") {
+    console.warn(`[CALL] ⚠️ rejectCall conflict: call=${callId} is in '${call.status}' state`);
     return {
       success: false,
       statusCode: 409,
@@ -445,11 +471,16 @@ const rejectCall = async ({ callId, userId, io }) => {
     rejectedBy: userIdStr,
     endedAt: call.endedAt,
   };
-  console.log(`[CALL] ❌ Call rejected: callId=${payload.callId}, by=${userIdStr}`);
+  console.log(`[CALL] ❌ Call rejected (ringing -> rejected): callId=${payload.callId}, by=${userIdStr}`);
 
   if (io) {
+    const callerSockets = io.sockets.adapter.rooms.get(call.callerId.toString())?.size || 0;
+    const receiverSockets = io.sockets.adapter.rooms.get(call.receiverId.toString())?.size || 0;
     io.to(call.callerId.toString()).emit("call:rejected", payload);
     io.to(call.receiverId.toString()).emit("call:rejected", payload);
+    console.log(
+      `[CALL] 📡 Emitted call:rejected (callerSockets=${callerSockets}, receiverSockets=${receiverSockets})`
+    );
   }
 
   return { success: true, statusCode: 200, ...payload };
@@ -460,23 +491,28 @@ const rejectCall = async ({ callId, userId, io }) => {
  */
 const endCall = async ({ callId, userId, io }) => {
   const userIdStr = String(userId || "").trim();
+  console.log(`[CALL] 📴 endCall requested: callId=${callId}, by=${userIdStr}`);
   if (!callId || !mongoose.Types.ObjectId.isValid(callId)) {
+    console.warn(`[CALL] ⚠️ endCall rejected: invalid callId="${callId}"`);
     return { success: false, statusCode: 400, message: "Invalid callId." };
   }
 
   const call = await CallModel.findById(callId);
   if (!call) {
+    console.warn(`[CALL] ⚠️ endCall rejected: call=${callId} not found`);
     return { success: false, statusCode: 404, message: "Call not found." };
   }
 
   const callerIdStr = call.callerId.toString();
   const receiverIdStr = call.receiverId.toString();
   if (callerIdStr !== userIdStr && receiverIdStr !== userIdStr) {
+    console.warn(`[CALL] ⚠️ endCall forbidden: user=${userIdStr} not participant in call=${callId}`);
     return { success: false, statusCode: 403, message: "Not authorized for this call." };
   }
 
   if (!ACTIVE_CALL_STATUSES.has(call.status)) {
     clearActiveUsersForCall(call);
+    console.warn(`[CALL] ⚠️ endCall ignored: call=${callId} already finished (${call.status})`);
     return {
       success: false,
       statusCode: 409,
@@ -484,11 +520,12 @@ const endCall = async ({ callId, userId, io }) => {
     };
   }
 
+  const previousStatus = call.status;
   clearRingTimeout(call._id);
   clearActiveUsersForCall(call);
 
   const now = new Date();
-  const wasRinging = call.status === "ringing";
+  const wasRinging = previousStatus === "ringing";
   const durationSec =
     !wasRinging && call.answeredAt
       ? Math.max(0, Math.round((now.getTime() - new Date(call.answeredAt).getTime()) / 1000))
@@ -510,12 +547,17 @@ const endCall = async ({ callId, userId, io }) => {
     endedAt: call.endedAt,
   };
   console.log(
-    `[CALL] 📴 Call finished: callId=${payload.callId}, status=${payload.status}, durationSec=${durationSec}, endedBy=${userIdStr}`
+    `[CALL] 📴 Call finished (${previousStatus} -> ${payload.status}): callId=${payload.callId}, durationSec=${durationSec}, endedBy=${userIdStr}`
   );
 
   if (io) {
+    const callerSockets = io.sockets.adapter.rooms.get(callerIdStr)?.size || 0;
+    const receiverSockets = io.sockets.adapter.rooms.get(receiverIdStr)?.size || 0;
     io.to(callerIdStr).emit("call:ended", payload);
     io.to(receiverIdStr).emit("call:ended", payload);
+    console.log(
+      `[CALL] 📡 Emitted call:ended (callerSockets=${callerSockets}, receiverSockets=${receiverSockets})`
+    );
   }
 
   return { success: true, statusCode: 200, ...payload };
@@ -527,12 +569,96 @@ const endCall = async ({ callId, userId, io }) => {
 const handleUserDisconnectCallCleanup = async ({ userId, io }) => {
   const userIdStr = String(userId || "").trim();
   const activeCallId = activeUserCallMap.get(userIdStr);
-  if (!activeCallId) return;
+  if (!activeCallId) {
+    console.log(`[CALL] 🔌 Disconnect check: user=${userIdStr} has no tracked active call`);
+    return;
+  }
+
+  const call = await CallModel.findById(activeCallId)
+    .select("callerId receiverId status callType roomName")
+    .lean();
+
+  if (
+    call &&
+    call.status === "ringing" &&
+    call.receiverId &&
+    call.receiverId.toString() === userIdStr
+  ) {
+    console.log(
+      `[CALL] 🔌 Receiver ${userIdStr} disconnected while call=${activeCallId} is still ringing — keeping call ringing and sending push notification fallback`
+    );
+    try {
+      const caller = await UserModel.findById(
+        call.callerId,
+        "fullName userId mobileNumber avatarUrl"
+      ).lean();
+      if (caller) {
+        sendCallPushNotification({
+          callerId: call.callerId.toString(),
+          receiverId: userIdStr,
+          callId: activeCallId,
+          roomName: call.roomName,
+          callType: call.callType,
+          caller,
+        }).catch((pushErr) => {
+          console.error(
+            "[CALL] ❌ Failed to send fallback incoming_call push on receiver disconnect:",
+            pushErr?.message || pushErr
+          );
+        });
+      }
+    } catch (err) {
+      console.error(
+        "[CALL] ❌ Failed to prepare fallback push on receiver disconnect:",
+        err?.message || err
+      );
+    }
+    return;
+  }
 
   console.log(
     `[CALL] 🔌 Cleaning up active call=${activeCallId} after user ${userIdStr} disconnected`
   );
-  await endCall({ callId: activeCallId, userId: userIdStr, io });
+  const cleanupResult = await endCall({ callId: activeCallId, userId: userIdStr, io });
+  console.log(
+    `[CALL] 🔌 Disconnect cleanup finished for call=${activeCallId}: success=${cleanupResult?.success}, status=${cleanupResult?.status || cleanupResult?.message || "n/a"}`
+  );
+};
+
+/**
+ * Re-emit any active ringing incoming call when the receiver connects/reconnects a socket.
+ */
+const syncPendingIncomingCallOnConnect = async ({ userId, socket }) => {
+  const userIdStr = String(userId || "").trim();
+  if (!userIdStr || !socket || !mongoose.Types.ObjectId.isValid(userIdStr)) {
+    return;
+  }
+
+  const pendingCall = await CallModel.findOne({
+    receiverId: userIdStr,
+    status: "ringing",
+  })
+    .sort({ initiatedAt: -1 })
+    .populate("callerId", "fullName userId mobileNumber avatarUrl")
+    .lean();
+
+  if (!pendingCall || !pendingCall.callerId) {
+    return;
+  }
+
+  const payload = {
+    callId: pendingCall._id.toString(),
+    roomName: pendingCall.roomName,
+    callType: pendingCall.callType,
+    status: "ringing",
+    initiatedAt: pendingCall.initiatedAt,
+    caller: formatPeerSummary(pendingCall.callerId),
+  };
+
+  socket.emit("call:incoming", payload);
+  console.log(
+    `[CALL] 🔁 Re-emitted pending call:incoming on connect to receiver=${userIdStr}, callId=${payload.callId}, socketId=${socket.id}`
+  );
 };
 
 /**
@@ -541,21 +667,27 @@ const handleUserDisconnectCallCleanup = async ({ userId, io }) => {
 const getCallTokenForParticipant = async ({ callId, userId }) => {
   const userIdStr = String(userId || "").trim();
   if (!callId || !mongoose.Types.ObjectId.isValid(callId)) {
+    console.warn(`[CALL] ⚠️ getCallTokenForParticipant rejected: invalid callId="${callId}"`);
     return { success: false, statusCode: 400, message: "Invalid callId." };
   }
 
   const call = await CallModel.findById(callId).lean();
   if (!call) {
+    console.warn(`[CALL] ⚠️ getCallTokenForParticipant: call=${callId} not found`);
     return { success: false, statusCode: 404, message: "Call not found." };
   }
 
   const callerIdStr = call.callerId.toString();
   const receiverIdStr = call.receiverId.toString();
   if (callerIdStr !== userIdStr && receiverIdStr !== userIdStr) {
+    console.warn(`[CALL] ⚠️ getCallTokenForParticipant forbidden: user=${userIdStr} for call=${callId}`);
     return { success: false, statusCode: 403, message: "Not authorized for this call." };
   }
 
   if (!ACTIVE_CALL_STATUSES.has(call.status)) {
+    console.warn(
+      `[CALL] ⚠️ getCallTokenForParticipant rejected: call=${callId} has finished status='${call.status}'`
+    );
     return {
       success: false,
       statusCode: 409,
@@ -571,7 +703,7 @@ const getCallTokenForParticipant = async ({ callId, userId }) => {
     metadata: { userId: user?.userId || "", callType: call.callType },
   });
   console.log(
-    `[CALL] 🎟️ Token issued for call=${call._id.toString()}, user=${userIdStr}, configured=${livekit.configured}, hasToken=${Boolean(livekit.token)}`
+    `[CALL] 🎟️ Token issued for call=${call._id.toString()}, user=${userIdStr}, configured=${livekit.configured}, url=${livekit.url || "none"}, hasToken=${Boolean(livekit.token)}`
   );
 
   return {
@@ -591,6 +723,7 @@ module.exports = {
   rejectCall,
   endCall,
   handleUserDisconnectCallCleanup,
+  syncPendingIncomingCallOnConnect,
   getCallTokenForParticipant,
   formatCallLog,
 };
